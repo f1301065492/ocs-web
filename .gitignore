@@ -12,3 +12,7 @@ ui-*.png
 ui-*.jpg
 HANDOVER.md
 CLAUDE.md
+# Locally installed agent skills (e.g. iStoreOS preset from linkease/kai-skills); not project source
+.dsh/
+# AI memory / recall data: local-only, never publish
+.memsearch/

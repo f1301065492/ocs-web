@@ -71,6 +71,20 @@
 			</template>
 			<BrowserPath></BrowserPath>
 
+			<Description label="浏览器语言">
+				<a-tooltip content="控制受管浏览器的网站语言、Accept-Language 与浏览器界面语言；选择「跟随系统」时不注入语言参数。仅对新启动的浏览器生效。">
+					<a-select
+						v-model="store.render.setting.browser.language"
+						style="width: 200px"
+					>
+						<a-option value="system">跟随系统</a-option>
+						<a-option value="zh-CN">简体中文（zh-CN）</a-option>
+						<a-option value="zh-TW">繁體中文（zh-TW）</a-option>
+						<a-option value="en-US">English（en-US）</a-option>
+					</a-select>
+				</a-tooltip>
+			</Description>
+
 			<Description>
 				<template #label>
 					{{ t('setting_browser_enhancement_label', '浏览器增强（实验性）') }}

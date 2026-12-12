@@ -56,12 +56,10 @@ export interface FetchVersionResult {
 }
 
 /**
- * 获取远程脚本的最新版本号（通过 .meta.js）
+ * 获取远程脚本的最新版本号
  *
- * 返回结果区分三种情况：
- * - metaSupported=true + version 有值：正常拿到版本号
- * - metaSupported=false：该脚本源当前不支持 .meta.js 约定（404/403），本次降级处理
- * - metaSupported=undefined：网络异常等暂时性错误，仍可重试
+ * 优先请求 .meta.js；源站不支持 meta 约定（404/403）时回退读取完整 .user.js。
+ * 官方 OCS 脚本即属于后者，不能使用过期的本地 info.version 代替线上版本。
  */
 export async function fetchRemoteVersion(codeUrl: string): Promise<FetchVersionResult> {
 	const metaUrl = getMetaUrl(codeUrl);
@@ -73,8 +71,18 @@ export async function fetchRemoteVersion(codeUrl: string): Promise<FetchVersionR
 		// 区分 HTTP 状态码
 		const status: number | undefined = res?.status;
 		if (status === 404 || status === 403) {
-			// 脚本源当前不支持 .meta.js 约定
-			return { version: undefined, metaSupported: false };
+			// meta 不可用 → 回退读取完整脚本正文，从 @version 解析真实线上版本
+			try {
+				const scriptRes = await remote.methods.call('getWithStatus', codeUrl, { timeout: 5000 });
+				const scriptStatus: number | undefined = scriptRes?.status;
+				if (scriptStatus && (scriptStatus < 200 || scriptStatus >= 300)) {
+					return { version: undefined, metaSupported: undefined };
+				}
+				const version = typeof scriptRes?.data === 'string' ? parseVersionFromMeta(scriptRes.data) : undefined;
+				return { version, metaSupported: false };
+			} catch {
+				return { version: undefined, metaSupported: undefined };
+			}
 		}
 		if (status && (status < 200 || status >= 300)) {
 			// 其他 HTTP 错误（5xx 等），视为暂时性错误
@@ -145,21 +153,35 @@ export interface ScriptToInstall {
  *
  * opts.skipRemoteCheck：弱网模式下整体跳过步骤 5/6/7 的远程检查，
  * 已安装脚本一律视为最新（未安装过的脚本仍按步骤 3 安装）
+ * opts.profileInitialized：目标浏览器 profile 是否已有脚本安装标记。
+ * 提供时（包括 true/false）按 profile 独立版本记录判断，忽略其他实例的全局记录；
+ * 历史标记无版本清单时调用方传入空 installedVersions，按首次安装重装一次。
  */
 export async function filterScriptsNeedingInstall(
 	scripts: StoreUserScript[],
-	opts?: { skipRemoteCheck?: boolean; installedVersions?: Record<string, string> }
+	opts?: {
+		skipRemoteCheck?: boolean;
+		installedVersions?: Record<string, string>;
+		profileInitialized?: boolean;
+	}
 ): Promise<ScriptToInstall[]> {
 	const forceUpdate = store.render.setting.browser.forceUpdateScript;
 	// [ocs-ext] 按浏览器（profile）记录的已装版本优先；旧数据回退到脚本条目的全局字段
 	const installedVersions = opts?.installedVersions ?? {};
 	const result: ScriptToInstall[] = [];
 	/** 需要远程版本检查（步骤 5/6/7）的脚本，先收集后并行请求 */
-	const needRemoteCheck: { script: StoreUserScript; codeUrl: string }[] = [];
+	const needRemoteCheck: { script: StoreUserScript; codeUrl: string; installedVersion: string }[] = [];
 
 	for (const script of scripts) {
 		const codeUrl = script.info?.code_url || script.url;
-		const installedVersion = installedVersions[script.url] ?? script.lastInstalledVersion;
+		// 启动链路传 profileInitialized 时只认当前 profile 的安装版本；
+		// 未提供时（兼容旧调用）沿用全局 lastInstalledVersion
+		const installedVersion =
+			opts?.profileInitialized === undefined
+				? installedVersions[script.url] ?? script.lastInstalledVersion
+				: opts.profileInitialized
+				? installedVersions[String(script.id)] ?? installedVersions[script.url]
+				: undefined;
 
 		// 1. 本地脚本始终安装
 		if (script.isLocalScript) {
@@ -188,7 +210,7 @@ export async function filterScriptsNeedingInstall(
 			continue;
 		}
 
-		needRemoteCheck.push({ script, codeUrl });
+		needRemoteCheck.push({ script, codeUrl, installedVersion });
 	}
 
 	// 弱网模式：跳过远程版本检查，已安装脚本视为最新
@@ -200,29 +222,16 @@ export async function filterScriptsNeedingInstall(
 	const fetchResults = await Promise.all(needRemoteCheck.map(({ codeUrl }) => fetchRemoteVersion(codeUrl)));
 
 	for (let i = 0; i < needRemoteCheck.length; i++) {
-		const { script } = needRemoteCheck[i];
-		const installedVersion = installedVersions[script.url] ?? script.lastInstalledVersion;
+		const { script, installedVersion } = needRemoteCheck[i];
 		const fetchResult = fetchResults[i];
 
-		if (fetchResult.metaSupported === false) {
-			// 6. 404/403：脚本源当前不支持 meta.js，使用本地缓存的 info.version 做比对
-			const cachedVersion = script.info?.version;
-			if (cachedVersion && compareVersions(installedVersion!, cachedVersion) === 0) {
-				// 本地缓存的版本与已安装版本一致，无需安装
-				continue;
-			}
-			// 版本不同或无缓存 → 安装
-			result.push({ script, latestVersion: cachedVersion || '' });
-			continue;
-		}
-
 		if (fetchResult.version === undefined) {
-			// 7. 暂时性网络异常 → 跳过本次更新，沿用已安装版本（不阻塞启动，下次启动重试）
+			// 暂时性网络异常或正文无版本信息 → 跳过本次更新，下次启动重试
 			continue;
 		}
 
-		// 5. meta.js 成功获取到版本号，与已安装版本比较
-		if (compareVersions(installedVersion!, fetchResult.version) !== 0) {
+		// meta.js 或完整脚本回退拿到真实线上版本后，与当前 profile 的安装版本比较
+		if (compareVersions(installedVersion, fetchResult.version) !== 0) {
 			result.push({ script, latestVersion: fetchResult.version });
 		}
 	}

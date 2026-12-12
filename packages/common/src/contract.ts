@@ -162,7 +162,12 @@ export interface ScriptWorkerBrowserInfo {
 	tags: { color: string; name: string }[];
 }
 
+/** 受管浏览器语言：system 表示跟随系统（不注入语言参数），其余为具体 locale */
+export type BrowserLanguage = 'system' | 'zh-CN' | 'zh-TW' | 'en-US';
+
 export interface ScriptWorkerBrowserConfig {
+	/** 浏览器语言：控制页面 locale、Accept-Language 与 Chromium 界面语言 */
+	language?: BrowserLanguage;
 	/** 是否启用弹窗 */
 	enable_dialog?: boolean;
 	/** 是否启用浏览器界面预览（Page.startScreencast 推流） */

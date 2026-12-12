@@ -137,7 +137,7 @@ RUN if [ "$TARGETARCH" = "amd64" ] || [ "$TARGETARCH" = "x86_64" ] || [ -z "$TAR
 RUN if [ "$INSTALL_OCR" = "1" ]; then \
 		apt-get update && \
 		apt-get install -y --no-install-recommends python3 python3-pip && \
-		pip3 install --break-system-packages --no-cache-dir ddddocr && \
+		pip3 install --break-system-packages --no-cache-dir "ddddocr==1.5.6" && \
 		printf '#!/bin/sh\nexec python3 /opt/ocs/ocr_cli.py "$@"\n' > /usr/local/bin/ocr && \
 		chmod +x /usr/local/bin/ocr && \
 		rm -rf /var/lib/apt/lists/*; \

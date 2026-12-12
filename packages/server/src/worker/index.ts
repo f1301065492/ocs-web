@@ -1,9 +1,9 @@
 import { Instance as Chalk } from 'chalk';
-import { LoggerCore, DEFAULT_SERVER_PORT, SUPPORTED_BROWSER_MAX_MAJOR } from '@ocs-desktop/common';
+import { LoggerCore, DEFAULT_SERVER_PORT, DEFAULT_BROWSER_LOCALE, SUPPORTED_BROWSER_MAX_MAJOR } from '@ocs-desktop/common';
 import path, { basename } from 'path';
 import fs from 'fs';
 import { chromium, BrowserContext, Page, LaunchOptions, Response, Request, CDPSession } from 'playwright-core';
-import type { AppStore, Config, ScriptWorker as ScriptWorkerContract } from '@ocs-desktop/common';
+import type { AppStore, BrowserLanguage, Config, ScriptWorker as ScriptWorkerContract } from '@ocs-desktop/common';
 import { AutomationScripts, LegacyScriptMappings } from '../automation/index';
 import _get from 'lodash/get';
 import child_process from 'child_process';
@@ -25,6 +25,8 @@ type AS = { name: string; configs: Record<string, Config> };
 type BrowserInfo = { name: string; notes: string; tags: { color: string; name: string }[] };
 
 type BrowserConfig = {
+	/** 浏览器语言：控制页面 locale、Accept-Language 与 Chromium 界面语言 */
+	language?: BrowserLanguage;
 	/** 是否启用弹窗 */
 	enable_dialog?: boolean;
 	/** 是否启用浏览器界面预览（Page.startScreencast 推流） */
@@ -1461,6 +1463,9 @@ export async function launchBrowser({
 			);
 		}
 
+		// 跟随系统时不覆盖 Playwright locale 与 Chromium --lang，其余情况缺省回退简体中文
+		const locale = config?.language === 'system' ? undefined : config?.language || DEFAULT_BROWSER_LOCALE;
+
 		chromium
 			.launchPersistentContext(userDataDir, {
 				headless,
@@ -1468,16 +1473,14 @@ export async function launchBrowser({
 				executablePath,
 				ignoreHTTPSErrors: true,
 				acceptDownloads: true,
-				// 默认中文环境：navigator.language / Accept-Language / 时区
-				locale: 'zh-CN',
+				// 默认中文环境：navigator.language / Accept-Language / 时区（language=system 时不注入 locale）
+				...(locale ? { locale } : {}),
 				timezoneId: process.env.TZ || 'Asia/Shanghai',
-				extraHTTPHeaders: { 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8' },
+				extraHTTPHeaders: locale ? { 'Accept-Language': `${locale},zh;q=0.9,en;q=0.8` } : {},
 				ignoreDefaultArgs: ['--disable-extensions', '--enable-automation'],
 				args: [
 					`--window-position=${process.env.OCS_WINDOW_POSITION || '0,0'}`,
 					`--window-size=${process.env.OCS_WINDOW_SIZE || '1440,900'}`,
-					'--lang=zh-CN',
-					'--accept-lang=zh-CN,zh;q=0.9,en;q=0.8',
 					'--no-first-run',
 					'--no-default-browser-check',
 					'--allow-file-access-from-files',
@@ -1500,7 +1503,9 @@ export async function launchBrowser({
 					...(process.platform === 'linux' && process.env.DISPLAY && !headless ? ['--ozone-platform=x11'] : []),
 					// 浏览器增强（防休眠/防冻结）附加参数，开关关闭时为空数组
 					...formatBrowserEnhancementArgs(config),
-					...args
+					...args,
+					// 指定语言时置于外部参数之后避免被覆盖；跟随系统时不注入 --lang
+					...(locale ? [`--lang=${locale}`, `--accept-lang=${locale},zh;q=0.9,en;q=0.8`] : [])
 				]
 			})
 			.then(async (browser) => {

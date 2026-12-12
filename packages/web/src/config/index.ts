@@ -85,7 +85,8 @@ export const config = reactive({
 		(() => {
 			const transformToCommonByInfo = (script: CommonUserScript, info: ScriptCatUserScript) => {
 				script.version = info.script.version;
-				script.code_url = `https://scriptcat.org/scripts/code/${info.script.script_id}/${info.name}.user.js`;
+				// 脚本名需 URL 编码：中文/空格等未转义字符会被 scriptcat 前置 CDN 判定为非法请求（HTTP 400）
+				script.code_url = `https://scriptcat.org/scripts/code/${info.script.script_id}/${encodeURIComponent(info.name)}.user.js`;
 				script.url = `https://scriptcat.org/script-show-page/${info.script.script_id}`;
 				script.authors = [
 					{
@@ -150,9 +151,10 @@ export const config = reactive({
 					return list.map((item) => ({
 						version: item.version,
 						url: script.url,
+						// 脚本名需 URL 编码（同 transformToCommonByInfo 的 code_url 构造）
 						code_url:
 							'https://scriptcat.org/scripts/code' +
-							`/${item.script_id}/${script.info?.name}.user.js?version=${item.version}`,
+							`/${item.script_id}/${encodeURIComponent(script.info?.name ?? '')}.user.js?version=${item.version}`,
 						create_time: item.createtime * 1000
 					}));
 				}

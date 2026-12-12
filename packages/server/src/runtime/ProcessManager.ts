@@ -268,6 +268,7 @@ export class ProcessManager {
 		const browser = setting.browser || {};
 		const dev = setting.dev || {};
 		return {
+			language: browser.language || 'zh-CN',
 			enable_dialog: browser.enableDialog,
 			screenshot_preview: browser.screenshotPreview,
 			browser_enhancement: browser.browserEnhancement,

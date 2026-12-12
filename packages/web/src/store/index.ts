@@ -59,6 +59,8 @@ export type WebStore = {
 			openSync: boolean;
 		};
 		browser: {
+			/** 浏览器语言：控制网站语言、Accept-Language 与浏览器界面，重启浏览器后生效 */
+			language: 'system' | 'zh-CN' | 'zh-TW' | 'en-US';
 			/** 浏览器缓存大小预警阈值（GB） */
 			cachesSizeWarningPoint: number;
 			/** 是否启用浏览器原版对话框 */
@@ -193,6 +195,7 @@ export const DEFAULT_RENDER = {
 			openSync: false
 		},
 		browser: {
+			language: 'zh-CN' as const,
 			cachesSizeWarningPoint: 10,
 			enableDialog: false,
 			forceUpdateScript: false,
