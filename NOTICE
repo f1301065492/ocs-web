@@ -1,0 +1,11 @@
+This project is a web-oriented rewrite of OCS Desktop (https://github.com/ocsjs/ocs-desktop),
+which is distributed under the MIT License. Portions of the source code are copied or
+adapted from that project:
+
+- packages/common: shared types/constants from ocs-desktop/packages/common
+- packages/web: Vue 3 UI from ocs-desktop/packages/web
+- packages/server/src/worker, automation, ext: worker and automation scripts from
+  ocs-desktop/packages/app
+- packages/server/src/remote-api: remote API from ocs-desktop/packages/app/src/ext/remote-api
+
+Upstream copyright belongs to the ocsjs/ocs-desktop contributors. See LICENSE.

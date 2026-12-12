@@ -1,0 +1,151 @@
+import { Message } from '@arco-design/web-vue';
+import { remote } from './remote';
+import { csrfHeaders } from './csrf';
+import { store, StoreUserScript } from '../store';
+import { openFileManager } from './viewer';
+
+/**
+ * 添加并且解析本地脚本（Web 版：选择文件后上传到 /data/userscripts）
+ */
+export function addScriptFromFile() {
+	const input = document.createElement('input');
+	input.type = 'file';
+	input.accept = '.js';
+	input.onchange = async () => {
+		const file = input.files?.[0];
+		if (!file) return;
+		try {
+			const text = await file.text();
+			const form = new FormData();
+			form.append('files', file);
+			const response = await fetch(`/api/files/upload?dir=${encodeURIComponent('/data/userscripts')}`, {
+				method: 'POST',
+				body: form,
+				headers: csrfHeaders(),
+				credentials: 'same-origin'
+			});
+			const data = await response.json();
+			if (!response.ok) throw new Error(data?.error?.message || '上传脚本失败');
+			const uploaded = data.files?.[0]?.path;
+			if (!uploaded) throw new Error('上传脚本失败');
+			await addLocalScript(uploaded, text);
+		} catch (e: any) {
+			Message.error(e?.message || String(e));
+		}
+	};
+	input.click();
+}
+
+async function addLocalScript(uri: string, text: string) {
+	if (await remote.fs.call('existsSync', uri)) {
+		const metadata = getMetadataFromScript(text);
+		if (metadata === undefined) {
+			Message.error('脚本格式不正确，请选择能够解析的用户脚本。');
+		} else {
+			if (store.render.scripts.find((s) => s.url === uri)) {
+				Message.warning('当前脚本已安装。');
+			} else {
+				const id = Date.now();
+				store.render.scripts.push({
+					id,
+					url: uri,
+					enable: true,
+					isLocalScript: true,
+					isInternetLinkScript: false,
+					info: {
+						id,
+						url: uri,
+						code_url: uri,
+						ratings: 0,
+						total_installs: 0,
+						daily_installs: 0,
+						create_time: 0,
+						update_time: 0,
+						...metadata
+					}
+				});
+			}
+		}
+	} else {
+		Message.warning('文件不存在。');
+	}
+}
+
+export async function addScriptFromUrl(url: string) {
+	if (store.render.scripts.find((s) => s.url === url)) {
+		Message.success('当前脚本已安装。');
+		return false;
+	}
+
+	if (url.startsWith('http')) {
+		const text = await remote.methods.call('get', url);
+		const metadata = getMetadataFromScript(text);
+		if (metadata === undefined) {
+			Message.error('脚本格式不正确，请选择能够解析的用户脚本。');
+		} else {
+			const id = Math.round(Math.random() * 10000000000000);
+			store.render.scripts.push({
+				id: id,
+				url: url,
+				enable: true,
+				isLocalScript: false,
+				isInternetLinkScript: true,
+				info: {
+					id,
+					url: url,
+					code_url: url,
+					ratings: 0,
+					total_installs: 0,
+					daily_installs: 0,
+					create_time: 0,
+					update_time: 0,
+					...metadata
+				}
+			});
+		}
+	} else {
+		Message.error('脚本链接无效，必须是以 http 开头的网络链接。');
+		return false;
+	}
+
+	return true;
+}
+
+function getMetadataFromScript(text: string) {
+	const metadata = text.match(/\/\/\s+==UserScript==([\s\S]+)\/\/\s+==\/UserScript==/)?.[1] || '';
+
+	if (metadata === '') {
+		return undefined;
+	} else {
+		const metadataList = (metadata.match(/\/\/\s+@(.+?)\s+(.*?)(?:\n|$)/g) || []).map((line) => {
+			const words = line.match(/[\S]+/g) || [];
+			return {
+				key: (words[1] || '').replace('@', ''),
+				value: words.slice(2).join(' ')
+			};
+		});
+
+		// 解析函数
+		const getMetadata = (key: string) => {
+			return metadataList.filter((l) => l.key === key).map((l) => l.value);
+		};
+
+		return {
+			authors: getMetadata('author').map((a) => ({ name: a, url: '' })) || [],
+			description: getMetadata('description')[0],
+			license: getMetadata('license')[0],
+			name: getMetadata('name')[0],
+			version: getMetadata('version')[0]
+		};
+	}
+}
+
+export function openScriptSource(script: StoreUserScript) {
+	if (script.info) {
+		if (script.info.url.startsWith('http')) {
+			window.open(script.info.url, '_blank');
+		} else {
+			openFileManager(script.info.url.replace(/[\\/][^\\/]+$/, ''));
+		}
+	}
+}

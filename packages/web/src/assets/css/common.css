@@ -1,0 +1,180 @@
+body,
+html,
+#app {
+	margin: 0;
+	padding: 0;
+	width: 100%;
+	height: 100%;
+	max-width: 100%;
+	max-height: 100%;
+	min-width: 500px;
+	min-height: 300px;
+	--title-height: 32px;
+}
+html.window-frame {
+	border: 1px solid #e1e1e1;
+	overflow: hidden;
+	box-shadow: 0px 0px 12px #d3d3d3;
+}
+#app {
+	font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Helvetica Neue',
+		Helvetica, Arial, sans-serif;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+.pointer {
+	cursor: pointer;
+}
+/* 设置滚动条的样式 */
+::-webkit-scrollbar {
+	width: 12px;
+	height: 12px;
+}
+/* 滚动槽 */
+::-webkit-scrollbar-track {
+	background: #ebebeb;
+}
+/* 滚动条滑块 */
+::-webkit-scrollbar-thumb {
+	border-radius: 7px;
+	background: #b8b8b8;
+}
+::-webkit-scrollbar-thumb:hover {
+	background: #8f8f8f;
+}
+/* 滚动条箭头按钮 */
+::-webkit-scrollbar-button {
+	display: none;
+}
+::-webkit-scrollbar-button:vertical:start:decrement,
+::-webkit-scrollbar-button:vertical:end:increment,
+::-webkit-scrollbar-button:horizontal:start:decrement,
+::-webkit-scrollbar-button:horizontal:end:increment {
+	display: block;
+	height: 18px;
+	width: 18px;
+	background: #d1d1d1 no-repeat center center;
+	background-size: 14px;
+}
+::-webkit-scrollbar-button:vertical:start:decrement:hover,
+::-webkit-scrollbar-button:vertical:end:increment:hover,
+::-webkit-scrollbar-button:horizontal:start:decrement:hover,
+::-webkit-scrollbar-button:horizontal:end:increment:hover {
+	background-color: rgba(214, 214, 214, 0.1);
+}
+::-webkit-scrollbar-button:vertical:start:decrement {
+	background-image: url('../img/scrollbar/up.svg');
+}
+::-webkit-scrollbar-button:vertical:end:increment {
+	background-image: url('../img/scrollbar/down.svg');
+}
+::-webkit-scrollbar-button:horizontal:start:decrement {
+	background-image: url('../img/scrollbar/left.svg');
+}
+::-webkit-scrollbar-button:horizontal:end:increment {
+	background-image: url('../img/scrollbar/right.svg');
+}
+::-webkit-scrollbar-corner {
+	background: transparent;
+}
+/** 通知栏样式 */
+.arco-notification {
+	/** 主容器 */
+	/** 底部按钮 */
+}
+.arco-notification .arco-notification-notice {
+	padding: 12px;
+}
+.arco-notification .arco-notification-notice-btn {
+	margin-top: 8px;
+}
+.arco-notification .arco-notification-notice-with-icon .arco-notification-notice-description {
+	margin-left: 0;
+	font-size: 12px;
+}
+.arco-notification .arco-notification-notice-with-icon .arco-notification-notice-message {
+	margin-left: 36px;
+}
+.arco-notification .arco-notification-notice-description {
+	overflow: auto;
+}
+.anticon {
+	vertical-align: 0px !important;
+}
+.markdown {
+	font-size: 14px;
+	border: 1px solid #e6e6e6;
+	border-radius: 4px;
+	padding: 4px;
+}
+code {
+	margin: 0px 2px !important;
+	padding: 4px 6px !important;
+	font-size: 12px !important;
+	color: #d63384;
+	background-color: #f2f2f2;
+	border-radius: 4px;
+}
+em {
+	background-color: yellow;
+	font-weight: bold;
+}
+body .arco-tree li span.arco-tree-iconEle {
+	vertical-align: unset;
+}
+body .arco-tree li .arco-tree-node-content-wrapper {
+	padding: 0;
+}
+body .arco-tree li {
+	padding: 0px 8px 0px 0px !important;
+	text-overflow: hidden;
+	overflow: hidden;
+	white-space: nowrap;
+}
+body .arco-tree-title {
+	padding: 4px 8px 4px 0px !important;
+}
+body .arco-tree * {
+	animation-duration: 0s !important;
+	animation: none !important;
+	transition: none !important;
+}
+body .arco-tree-iconEle.arco-tree-icon__customize {
+	width: 18px;
+}
+body .arco-tree li span.arco-tree-switcher {
+	width: 18px;
+}
+/* 暗色模式全局覆盖（滚动条、a-alert、entity、sider 等）已迁移至 assets/less/theme.less 集中管理 */
+.arco-trigger-popup {
+	animation-duration: 0s !important;
+	animation: none !important;
+	transition: none !important;
+}
+.arco-trigger-popup * {
+	animation-duration: 0s !important;
+	animation: none !important;
+	transition: none !important;
+}
+.arco-dropdown-option-content {
+	font-size: 12px;
+	line-height: 28px;
+}
+/** 简单模式下不要有头部间隔 */
+.arco-modal-simple .arco-modal-header {
+	margin-bottom: 0px;
+}
+/** 防止被标题栏遮挡 */
+.arco-drawer-container,
+.arco-modal-container {
+	top: var(--title-height) !important;
+}
+.arco-notification-list,
+.arco-message-list {
+	top: 52px;
+}
+.user-script-search-modal {
+	max-width: 1200px;
+	min-width: 600px;
+	overflow: auto;
+}

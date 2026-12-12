@@ -1,0 +1,12 @@
+node_modules/
+dist/
+lib/
+releases/
+*.log
+.env
+data/
+.DS_Store
+packages/web/stats.html
+.data-*
+ui-*.png
+ui-*.jpg

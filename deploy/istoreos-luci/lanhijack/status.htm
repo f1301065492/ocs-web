@@ -1,0 +1,171 @@
+<%
+local util = require "luci.util"
+
+local raw = util.exec("/usr/bin/lan-hijack --list-tsv 2>/dev/null") or ""
+local rows = {}
+for line in raw:gmatch("[^\r\n]+") do
+	local d, target, kind, src, p80 =
+		line:match("^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)$")
+	if d and d ~= "" then
+		rows[#rows + 1] = { d = d, target = target, kind = kind, src = src, p80 = p80 }
+	end
+end
+
+local src_label = {
+	["script"] = "脚本",
+	["base"] = "基础",
+	["dns-only"] = "仅DNS",
+	["orphan"] = "仅站点",
+}
+
+local vps_status = {}
+for line in (util.exec("/usr/bin/lanhijack-vps list 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+	local d, st = line:match("^([^\t]+)\t([^\t]+)")
+	if d and st then vps_status[d] = st end
+end
+
+local add_url = string.format("%q", url("admin/services/lanhijack/add"))
+local delete_url = string.format("%q", url("admin/services/lanhijack/delete"))
+local token_js = string.format("%q", token or "")
+
+local vps_status_js = {}
+for d, st in pairs(vps_status) do
+	vps_status_js[#vps_status_js + 1] = string.format("%q:%q", d, st)
+end
+-%>
+
+<% if #rows == 0 then %>
+<div class="cbi-value">
+	<div class="cbi-value-field"><%:当前没有劫持域名。%></div>
+</div>
+<% else %>
+<table class="table cbi-section-table">
+	<tr class="tr cbi-section-table-titles">
+		<th class="th cbi-section-table-cell"><%:域名%></th>
+		<th class="th cbi-section-table-cell"><%:目标%></th>
+		<th class="th cbi-section-table-cell"><%:类型%></th>
+		<th class="th cbi-section-table-cell"><%:来源%></th>
+		<th class="th cbi-section-table-cell"><%:80入口%></th>
+		<th class="th cbi-section-table-cell"><%:VPS%></th>
+		<th class="th cbi-section-table-cell"><%:操作%></th>
+	</tr>
+	<% for _, r in ipairs(rows) do %>
+	<tr class="tr cbi-section-table-row">
+		<td class="td cbi-section-table-cell"><%=pcdata(r.d)%></td>
+		<td class="td cbi-section-table-cell"><%=pcdata(r.target)%></td>
+		<td class="td cbi-section-table-cell"><%=pcdata(r.kind)%></td>
+		<td class="td cbi-section-table-cell"><%=pcdata(src_label[r.src] or r.src)%></td>
+		<td class="td cbi-section-table-cell"><%=r.p80 == "yes" and "是" or "否"%></td>
+		<td class="td cbi-section-table-cell"><%=pcdata(vps_status[r.d] or "-")%></td>
+		<td class="td cbi-section-table-cell nowrap cbi-section-actions">
+			<input type="button" class="cbi-button cbi-button-remove"
+				value="<%:删除%>"
+				onclick="lanhijackDelete('<%=pcdata(r.d)%>')" />
+		</td>
+	</tr>
+	<% end %>
+</table>
+<% end %>
+
+<h3><%:添加域名%></h3>
+<div class="cbi-section">
+	<div class="cbi-value">
+		<label class="cbi-value-title" for="lanhijack-domain"><%:域名%></label>
+		<div class="cbi-value-field">
+			<input type="text" id="lanhijack-domain" class="cbi-input-text"
+				placeholder="photos.example.com"
+				onkeydown="lanhijackEnter(event)" />
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title" for="lanhijack-target"><%:目标%></label>
+		<div class="cbi-value-field">
+			<input type="text" id="lanhijack-target" class="cbi-input-text"
+				placeholder="192.168.1.2:2283 或 luci"
+				onkeydown="lanhijackEnter(event)" />
+			<div class="cbi-value-description"><%:填 IP:端口，或 luci 表示 iStoreOS 管理页。%></div>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:80入口%></label>
+		<div class="cbi-value-field">
+			<label><input type="checkbox" id="lanhijack-80" />
+				<%:DDNSTO 映射到本机 80 时勾选%></label>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:通过 VPS%></label>
+		<div class="cbi-value-field">
+			<label><input type="checkbox" id="lanhijack-viavps" />
+				<%:一键部署到 VPS（DNS + 证书 + nginx），局域网仍走本地直连%></label>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<div class="cbi-value-field">
+			<input type="button" id="lanhijack-add-btn"
+				class="cbi-button cbi-button-add" value="<%:添加并部署%>"
+				onclick="lanhijackAdd()" />
+		</div>
+	</div>
+</div>
+
+<script type="text/javascript">
+var vps_status = { <%=table.concat(vps_status_js, ",")%> };
+
+function lanhijackEnter(e) {
+	if (e.key === "Enter" || e.keyCode === 13) {
+		e.preventDefault();
+		lanhijackAdd();
+	}
+}
+
+function lanhijackAdd() {
+	var domain = document.getElementById("lanhijack-domain").value.trim();
+	var target = document.getElementById("lanhijack-target").value.trim();
+	var also80 = document.getElementById("lanhijack-80").checked ? "1" : "";
+	var viavps = document.getElementById("lanhijack-viavps").checked ? "1" : "";
+	if (!domain || !target) {
+		alert("请填写域名和目标");
+		return;
+	}
+	var btn = document.getElementById("lanhijack-add-btn");
+	btn.disabled = true;
+	btn.value = "部署中...";
+	var xhr = new XMLHttpRequest();
+	xhr.open("POST", <%=add_url%>, true);
+	xhr.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+	xhr.onreadystatechange = function () {
+		if (xhr.readyState !== 4) return;
+		if (xhr.status >= 200 && xhr.status < 400) {
+			location.reload();
+			return;
+		}
+		alert("添加失败: " + (xhr.responseText || ("HTTP " + xhr.status)));
+		btn.disabled = false;
+		btn.value = "添加并部署";
+	};
+	xhr.send("token=" + encodeURIComponent(<%=token_js%>) +
+		"&domain=" + encodeURIComponent(domain) +
+		"&target=" + encodeURIComponent(target) +
+		"&also80=" + encodeURIComponent(also80) +
+		"&viavps=" + encodeURIComponent(viavps));
+}
+
+function lanhijackDelete(domain) {
+	if (!confirm("确定删除该域名的局域网劫持" +
+		(vps_status[domain] === "deployed" ? "及 VPS 外网路径" : "") + "？"))
+		return;
+	var xhr = new XMLHttpRequest();
+	xhr.open("POST", <%=delete_url%>, true);
+	xhr.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+	xhr.onreadystatechange = function () {
+		if (xhr.readyState !== 4) return;
+		if (xhr.status >= 200 && xhr.status < 400)
+			location.reload();
+		else
+			alert("删除失败: HTTP " + xhr.status);
+	};
+	xhr.send("token=" + encodeURIComponent(<%=token_js%>) +
+		"&domain=" + encodeURIComponent(domain));
+}
+</script>

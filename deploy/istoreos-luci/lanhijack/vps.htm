@@ -1,0 +1,169 @@
+<%
+local util = require "luci.util"
+local uci = (require "luci.model.uci").cursor()
+
+local vps_host, vps_port, vps_user = "", "", ""
+local vps_region, vps_zone = "cn-north-4", "fufu255.com"
+local ak_ok, sk_ok = false, false
+uci:foreach("lanhijack", "vps", function(s)
+	vps_host = s.host or ""
+	vps_port = s.port or ""
+	vps_user = s.user or ""
+	vps_region = (s.region ~= "" and s.region) or vps_region
+	vps_zone = (s.zone ~= "" and s.zone) or vps_zone
+	ak_ok = (s.ak ~= nil and s.ak ~= "")
+	sk_ok = (s.sk ~= nil and s.sk ~= "")
+end)
+
+local key_ok = false
+local kf = io.open("/etc/dropbear/lanhijack_vps_ed25519", "r")
+if kf then key_ok = true; kf:close() end
+
+local deployed = 0
+for _ in (util.exec("/usr/bin/lanhijack-vps list 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+	deployed = deployed + 1
+end
+
+local vpscfg_url = string.format("%q", url("admin/services/lanhijack/vps_config"))
+local token_js = string.format("%q", token or "")
+-%>
+
+<div class="cbi-section">
+	<h3><%:当前状态%></h3>
+	<div class="cbi-value">
+		<div class="cbi-value-field">
+			<%:VPS 地址：%><strong><%=pcdata(vps_host ~= "" and (vps_host .. ":" .. vps_port) or "未配置")%></strong>
+			&nbsp;&nbsp;<%:SSH 用户：%><strong><%=pcdata(vps_user ~= "" and vps_user or "-")%></strong>
+			&nbsp;&nbsp;<%:专用私钥：%><strong><%=key_ok and "已保存" or "缺失"%></strong>
+			&nbsp;&nbsp;<%:华为云 AK/SK：%><strong><%=((ak_ok and sk_ok) and "已保存" or "缺失")%></strong>
+			&nbsp;&nbsp;<%:已部署域名：%><strong><%=deployed%></strong>
+		</div>
+	</div>
+</div>
+
+<div class="cbi-section">
+	<h3><%:连接设置%></h3>
+
+	<div class="cbi-value">
+		<label class="cbi-value-title" for="lv-host"><%:VPS IP%></label>
+		<div class="cbi-value-field">
+			<input type="text" id="lv-host" class="cbi-input-text" value="<%=pcdata(vps_host)%>" placeholder="187.53.81.16" />
+		</div>
+	</div>
+
+	<div class="cbi-value">
+		<label class="cbi-value-title" for="lv-port"><%:SSH 端口%></label>
+		<div class="cbi-value-field">
+			<input type="text" id="lv-port" class="cbi-input-text" value="<%=pcdata(vps_port)%>" placeholder="16384" />
+		</div>
+	</div>
+
+	<div class="cbi-value">
+		<label class="cbi-value-title" for="lv-user"><%:SSH 用户%></label>
+		<div class="cbi-value-field">
+			<input type="text" id="lv-user" class="cbi-input-text" value="<%=pcdata(vps_user)%>" placeholder="root" />
+		</div>
+	</div>
+
+	<div class="cbi-value">
+		<label class="cbi-value-title" for="lv-key"><%:专用私钥%></label>
+		<div class="cbi-value-field">
+			<textarea id="lv-key" class="cbi-input-textarea" rows="4" placeholder="留空表示沿用已保存的私钥（PEM 文本）"></textarea>
+			<div class="cbi-value-description">
+				<%:设备用此私钥免密登录 VPS。需先在 VPS 的 ~/.ssh/authorized_keys 中加入对应公钥，并在设备上用该私钥 ssh 一次以信任主机密钥。%>
+			</div>
+		</div>
+	</div>
+</div>
+
+<div class="cbi-section">
+	<h3><%:华为云 DNS%></h3>
+
+	<div class="cbi-value">
+		<label class="cbi-value-title" for="lv-ak"><%:Access Key ID%></label>
+		<div class="cbi-value-field">
+			<input type="text" id="lv-ak" class="cbi-input-text" placeholder="留空表示沿用已保存的 AK" />
+		</div>
+	</div>
+
+	<div class="cbi-value">
+		<label class="cbi-value-title" for="lv-sk"><%:Secret Access Key%></label>
+		<div class="cbi-value-field">
+			<input type="password" id="lv-sk" class="cbi-input-text" placeholder="留空表示沿用已保存的 SK" />
+			<div class="cbi-value-description"><%:AK/SK 需具备 DNS 记录读写权限；保存后不会回显。%></div>
+		</div>
+	</div>
+
+	<div class="cbi-value">
+		<label class="cbi-value-title" for="lv-region"><%:区域%></label>
+		<div class="cbi-value-field">
+			<input type="text" id="lv-region" class="cbi-input-text" value="<%=pcdata(vps_region)%>" placeholder="cn-north-4" />
+		</div>
+	</div>
+
+	<div class="cbi-value">
+		<label class="cbi-value-title" for="lv-zone"><%:DNS Zone%></label>
+		<div class="cbi-value-field">
+			<input type="text" id="lv-zone" class="cbi-input-text" value="<%=pcdata(vps_zone)%>" placeholder="fufu255.com" />
+		</div>
+	</div>
+</div>
+
+<div class="cbi-section">
+	<div class="cbi-value">
+		<div class="cbi-value-field">
+			<input type="button" id="lv-save-btn" class="cbi-button cbi-button-apply"
+				value="<%:保存配置%>" onclick="lanhijackVpsConfig()" />
+		</div>
+	</div>
+</div>
+
+<script type="text/javascript">
+function lanhijackVpsConfig() {
+	var host = document.getElementById("lv-host").value.trim();
+	var port = document.getElementById("lv-port").value.trim();
+	var user = document.getElementById("lv-user").value.trim();
+	var key = document.getElementById("lv-key").value;
+	var ak = document.getElementById("lv-ak").value.trim();
+	var sk = document.getElementById("lv-sk").value.trim();
+	var region = document.getElementById("lv-region").value.trim() || "cn-north-4";
+	var zone = document.getElementById("lv-zone").value.trim() || "fufu255.com";
+
+	if (!host || !port || !user) {
+		alert("请填写 VPS 地址、端口和 SSH 用户");
+		return;
+	}
+	if (!/^[0-9]+$/.test(port)) {
+		alert("SSH 端口必须是数字");
+		return;
+	}
+
+	var btn = document.getElementById("lv-save-btn");
+	btn.disabled = true;
+	btn.value = "保存中...";
+
+	var xhr = new XMLHttpRequest();
+	xhr.open("POST", <%=vpscfg_url%>, true);
+	xhr.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+	xhr.onreadystatechange = function () {
+		if (xhr.readyState !== 4)
+			return;
+		if (xhr.status >= 200 && xhr.status < 400) {
+			location.reload();
+			return;
+		}
+		alert("保存失败: " + (xhr.responseText || ("HTTP " + xhr.status)));
+		btn.disabled = false;
+		btn.value = "保存配置";
+	};
+	xhr.send("token=" + encodeURIComponent(<%=token_js%>) +
+		"&host=" + encodeURIComponent(host) +
+		"&port=" + encodeURIComponent(port) +
+		"&user=" + encodeURIComponent(user) +
+		"&key=" + encodeURIComponent(key) +
+		"&ak=" + encodeURIComponent(ak) +
+		"&sk=" + encodeURIComponent(sk) +
+		"&region=" + encodeURIComponent(region) +
+		"&zone=" + encodeURIComponent(zone));
+}
+</script>

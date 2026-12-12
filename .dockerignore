@@ -1,0 +1,15 @@
+node_modules
+**/node_modules
+.git
+.github
+.claude
+.data-test
+data
+releases
+**/dist
+packages/common/lib
+*.log
+ui-*.png
+ui-*.jpg
+.DS_Store
+.data-*

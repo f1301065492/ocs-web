@@ -1,0 +1,5 @@
+config main
+	option port '8080'
+	option config_path '/mnt/vio3-1/ocs-web'
+	option import_path ''
+	option source_build '1'

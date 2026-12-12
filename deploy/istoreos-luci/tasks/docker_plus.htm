@@ -1,0 +1,53 @@
+<% if self.task_start_failed then %>
+<div class="alert-message warning"><%:已有任务在运行，请稍后再试。%> <a href="javascript:void(taskd.show_log('<%=self.task_id%>'))"><%:点击查看正在运行的任务%></a></div>
+<% end %>
+
+<%+cbi/map%>
+<%
+local task_running = false
+local taskd = require "luci.model.tasks"
+local status = taskd.status(self.task_id)
+task_running = status.running
+-%>
+<div class="cbi-page-actions control-group">
+<%
+if not task_running then
+    local util  = require "luci.util"
+    local container_status = util.trim(util.exec(self.script_path.." status"))
+    local container_install = (string.len(container_status) > 0)
+    local container_running = container_status == "running"
+    if container_install then
+-%>
+    <input class="btn cbi-button cbi-button-apply" type="button" value="<%:升级应用%>" onclick="cbi_submit(this, 'cbi.apply', 'upgrade')" />
+    <input class="btn cbi-button cbi-button-reload" type="button" value="<%:重建容器%>" onclick="cbi_submit(this, 'cbi.apply', 'rebuild')" />
+    <input class="btn cbi-button cbi-button-action" type="button" value="<%:导入 tar 后重建%>" onclick="cbi_submit(this, 'cbi.apply', 'import')" />
+    <%
+        if container_running then
+    -%>
+    <input class="btn cbi-button cbi-button-remove" type="button" value="<%:停止%>" onclick="cbi_submit(this, 'cbi.apply', 'stop')" />
+    <input class="btn cbi-button cbi-button-reload" type="button" value="<%:重启%>" onclick="cbi_submit(this, 'cbi.apply', 'restart')" />
+        <% else %>
+    <input class="btn cbi-button cbi-button-apply" type="button" value="<%:启动%>" onclick="cbi_submit(this, 'cbi.apply', 'start')" />
+    <input class="btn cbi-button cbi-button-remove" type="button" value="<%:删除%>" onclick="cbi_submit(this, 'cbi.apply', 'rm')" />
+        <% end
+      else %>
+    <input class="btn cbi-button cbi-button-apply" type="button" value="<%:安装%>" onclick="cbi_submit(this, 'cbi.apply', 'install')" />
+    <% end
+else
+    %>
+    <input class="btn cbi-button cbi-button-apply" type="button" value="<%:任务运行中%>&hellip;" onclick="taskd.show_log('<%=self.task_id%>')" />
+<%
+end
+%>
+</div>
+
+<%+tasks/embed%>
+<%
+if self.auto_show_task and task_running then
+-%>
+<script>
+    taskd.show_log("<%=self.task_id%>");
+</script>
+<%
+end
+%>

@@ -1,0 +1,67 @@
+services:
+  ocs-web:
+    build:
+      context: .
+      args:
+        INSTALL_OCR: ${INSTALL_OCR:-0}
+        CHROME_URL: ${CHROME_URL:-}
+    image: ocs-web:${OCS_IMAGE_TAG:-latest}
+    container_name: ocs-web
+    restart: unless-stopped
+    shm_size: ${SHM_SIZE:-1gb}
+    ports:
+      - "${OCS_WEB_PORT:-8080}:8080"
+      - "${OCS_API_PORT:-15320}:15320"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      NODE_ENV: production
+      OCS_WEB_PORT: "8080"
+      OCS_API_PORT: "15320"
+      OCS_INNER_PORT: "15319"
+      OCS_API_ENABLED: ${OCS_API_ENABLED:-0}
+      OCS_ADMIN_USER: ${OCS_ADMIN_USER:-admin}
+      OCS_ADMIN_PASSWORD: ${OCS_ADMIN_PASSWORD:-}
+      OCS_ADMIN_PASSWORD_HASH: ${OCS_ADMIN_PASSWORD_HASH:-}
+      OCS_SESSION_SECRET: ${OCS_SESSION_SECRET:-}
+      OCS_SESSION_TTL_MS: ${OCS_SESSION_TTL_MS:-604800000}
+      OCS_COOKIE_SECURE: ${OCS_COOKIE_SECURE:-0}
+      OCS_TRUST_PROXY: ${OCS_TRUST_PROXY:-0}
+      OCS_PUBLIC_ORIGIN: ${OCS_PUBLIC_ORIGIN:-}
+      OCS_MASTER_KEY: ${OCS_MASTER_KEY:-}
+      OCS_MAX_BROWSERS: ${OCS_MAX_BROWSERS:-4}
+      OCS_MAX_LAUNCH_CONCURRENT: ${OCS_MAX_LAUNCH_CONCURRENT:-2}
+      OCS_BROWSER_PATH: ${OCS_BROWSER_PATH:-/opt/chrome/chrome/chrome}
+      OCS_WINDOW_SIZE: ${OCS_WINDOW_SIZE:-1440,900}
+      OCS_HEADLESS: ${OCS_HEADLESS:-0}
+      OCS_ALLOW_UNSUPPORTED_BROWSER: ${OCS_ALLOW_UNSUPPORTED_BROWSER:-0}
+      OCS_SKIP_ENV_SETUP: ${OCS_SKIP_ENV_SETUP:-0}
+      OCS_SKIP_EXTENSION_CHECK: ${OCS_SKIP_EXTENSION_CHECK:-0}
+      SCREEN: ${SCREEN:-1920x1080x24}
+      OCS_DISABLE_XVFB: ${OCS_DISABLE_XVFB:-0}
+      OCS_DISABLE_VNC: ${OCS_DISABLE_VNC:-0}
+      OCS_DISABLE_WM: ${OCS_DISABLE_WM:-0}
+      OCS_DSH_GATEWAY: ${OCS_DSH_GATEWAY:-http://host.docker.internal:8085}
+      OCS_DSH_HOME_IN_DSH: ${OCS_DSH_HOME_IN_DSH:-/root/.dsh}
+    volumes:
+      - ocs-data:/data
+      # DSH 数据目录（DSH 的 ~/.dsh）。桥接要往里写 cordis.patch.yml，
+      # 宿主机路径不同就改 .env 里的 OCS_DSH_HOME_HOST
+      - ${OCS_DSH_HOME_HOST:-/mnt/data/Configs/DeepSeekHarness/data/dsh}:/dsh
+    extra_hosts:
+      # 让容器内浏览器能访问宿主机上运行的服务（如本地题库）：http://host.docker.internal:端口
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  ocs-data:
