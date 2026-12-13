@@ -292,8 +292,8 @@
 			class="mt-3"
 		>
 			<div class="hint mb-2">
-				轮询 OCS 的日志与状态（脚本安装、登录成功、检测到验证码、掉线等），直接发到 DSH 绑定的聊天里； 不经过模型，零
-				token。Bot ID / 目标 ID 在 DSH「设置 → IM机器人 → 复制调用参数」里获取。
+				推浏览器启动、关闭、课程全部播放完毕、验证码，以及需人工干预的事件（人脸识别/滑块/扫码/刷新重试等）；
+				另保留 OCS 连不上/恢复提醒，直接发到 DSH 绑定的聊天里；不经过模型，零 token。Bot ID / 目标 ID 在 DSH「设置 → IM机器人 → 复制调用参数」里获取。
 			</div>
 
 			<Description label="启用">
@@ -310,7 +310,7 @@
 					v-model="notify.realtime"
 					size="small"
 				/>
-				<span class="ms-2 text-secondary">脚本事件/错误秒级推送</span>
+				<span class="ms-2 text-secondary">验证码 / 全部播放完毕 / 需人工事件秒级推送</span>
 				<div class="hint">
 					实时通知走渲染进程的日志事件，立即投递；下面的轮询作为兜底（默认 5
 					秒）。两条链路在主进程统一去重，同一条消息不会推两次。

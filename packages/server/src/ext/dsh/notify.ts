@@ -27,17 +27,21 @@ const ID_RE = /^\S{1,200}$/;
 
 /**
  * 实时推送用的关键字（与 ocs-watch 的默认规则保持一致）。
- * 浏览器把每条新日志送来，这里用它过滤，避免把安装日志也推出去。
+ *
+ * 用户 2026-12-13 定的范围：启动、关闭、课程全部播放完毕、验证码，
+ * 外加「需要人工干预」事件（人工提示、人脸识别、滑块、扫码、刷新重试、
+ * 视频加载失败、脚本暂停、习惯分弹窗）——手动操作引导类不推。
+ * 登录结果、通用错误/失败、任务点/章节完成等仍一律不推。
+ * 浏览器的状态切换不在这里过滤——每条状态变化都推（见 watcher 的 inspect()）。
  */
 const REALTIME_PATTERNS = [
-	/登录成功/,
-	/登录失败|密码错误|账号或密码/,
-	/需要人工|人工处理|人工输入/,
 	/验证码/,
-	/错误|失败|异常|超时/,
-	/(全部|所有)任务点?.*完成|(全部|所有)章节.*完成|全部任务已完成|所有完成|本课任务点.*完成|本章任务点.*完成/,
-	/脚本暂停|习惯分弹窗|全部播放完毕/,
-	/初始化完成|浏览器已启动|已提交登录表单/
+	/全部播放完毕/,
+	/需要人工|人工处理|人工输入/,
+	/人脸识别|滑块|扫码/,
+	/请刷新重试|请刷新页面重试|刷新界面重试/,
+	/视频加载失败/,
+	/脚本暂停|习惯分弹窗/
 ];
 
 /**
@@ -176,6 +180,23 @@ const STATUS_CN: Record<string, string> = {
 	orphaned: '失联'
 };
 
+/**
+ * 状态文案归一化：把各种状态切换压成「启动 / 关闭」两类。
+ * 用户口径（2026-12-13）：含中间态，launching/launched → 启动；closing/closed → 关闭；
+ * orphaned（失联）不算启动/关闭，保持原样（watcher 里也用同一套规则）。
+ */
+function normalizeStatusLine(line: string): string {
+	const match = /^状态：(.+?)\s*→\s*(.+)$/.exec(line.trim());
+	if (!match) return line;
+	const classify = (raw: string): string => {
+		const status = STATUS_CN[raw.trim()] || raw.trim();
+		if (status === '启动中' || status === '运行中') return '启动';
+		if (status === '关闭中' || status === '已关闭') return '关闭';
+		return status;
+	};
+	return `状态：${classify(match[1])} → ${classify(match[2])}`;
+}
+
 /** 终端颜色控制符（用 fromCharCode 构造，避免 no-control-regex） */
 const ANSI_PATTERN = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[ -/]*[@-~]`, 'g');
 
@@ -238,10 +259,20 @@ export function notifyDedupeKey(line: string): string {
 function lineIcon(line: string): string {
 	if (line.startsWith('状态：')) {
 		const to = line.split('→').pop()?.trim() || '';
-		const statusIcons: Record<string, string> = { 运行中: '🟢', 启动中: '🟡', 已关闭: '⚪', 关闭中: '🟠', 失联: '🟠' };
+		// 归一化后只有「启动 / 关闭」两类；orphaned 等未被归类时沿用旧图标
+		const statusIcons: Record<string, string> = {
+			启动: '🚀',
+			关闭: '🛑',
+			运行中: '🟢',
+			启动中: '🟡',
+			已关闭: '⚪',
+			关闭中: '🟠',
+			失联: '🟠'
+		};
 		return statusIcons[to] || '🔄';
 	}
-	if (/验证码|需要人工|人工处理|人工输入/.test(line)) return '⚠️';
+	// 需人工干预的事件统一用 ⚠️，方便在聊天里一眼扫到
+	if (/验证码|需要人工|人工处理|人工输入|人脸识别|滑块|扫码|请刷新重试|请刷新页面重试|刷新界面重试|视频加载失败|脚本暂停|习惯分弹窗/.test(line)) return '⚠️';
 	if (/连不上|不可达/.test(line)) return '❌';
 	if (/错误|失败|异常|超时/.test(line)) return '❌';
 	if (/已恢复/.test(line)) return '✅';
@@ -258,7 +289,7 @@ async function deliverEntries(entries: DshNotifyEntry[]): Promise<{ pushed: numb
 	const kept: DshNotifyEntry[] = [];
 	for (const entry of entries) {
 		const name = String(entry?.name || '').slice(0, 120);
-		const line = normalizeNotifyText(cleanNotifyLine(String(entry?.line || '')));
+		const line = normalizeStatusLine(normalizeNotifyText(cleanNotifyLine(String(entry?.line || ''))));
 		if (!line || !shouldPush(`${name}|${notifyDedupeKey(line)}`)) continue;
 		kept.push({ name, line });
 	}

@@ -19,46 +19,35 @@ import type { Page } from 'playwright-core';
  */
 
 /**
- * 只推送需要人工处理的事件（注入脚本与主进程兜底共用这一份）。
+ * 只推送用户指定的事件（注入脚本与主进程兜底共用这一份）。
  *
- * 以下三类**不推送**（用户 2026-10-29 定）：
- *   - 需要手动操作类：请手动进入页面、请点击章节、请切换任务、手动进入任意章节…
- *   - 设置类提醒：题库未配置、图片题优化未开启、自动答题被关闭…
- *   - 作业/考试收尾：请自行检查后提交、未保存答案确认、剩余题目检查…
- * 流程进度（单个任务点完成等）同样不在白名单里。
+ * 用户 2026-12-13 定的推送范围：启动、关闭、课程全部播放完毕、验证码，
+ * 外加「需要人工干预」事件（人工提示、人脸识别、滑块、扫码、刷新重试、
+ * 视频加载失败、脚本暂停、习惯分弹窗）。
+ * - 启动/关闭来自浏览器状态变化（不经过页面事件）；
+ * - 这里的白名单即「验证码/全部播放完毕 + 需人工干预事件」。
+ * 仍不推：手动操作引导（请手动进入页面/请点击章节/请切换任务…）、
+ * 设置类提醒、作业收尾、单个任务点/章节完成等流程进度、登录结果与通用错误。
  *
  * 词条来自 ocsjs 源码（packages/scripts/src）里所有 $message / $modal / $gm 通知，
  * 按「需要人操作」筛选；新增脚本版本时对照补充。
  */
 export const PAGE_EVENT_KEYWORDS = [
-	'(全部|所有)任务点?.*完成',
-	'(全部|所有)章节.*完成',
-	'全部任务已完成',
-	'所有完成',
-	'本课任务点.*完成',
-	'本章任务点.*完成',
 	'验证码',
-	'人脸识别',
-	'滑块',
-	'扫码',
+	'全部播放完毕',
+	// 需人工干预（2026-12-13 用户要求加回）
 	'需要人工',
 	'人工处理',
 	'人工输入',
+	'人脸识别',
+	'滑块',
+	'扫码',
 	'请刷新重试',
 	'请刷新页面重试',
 	'刷新界面重试',
 	'视频加载失败',
 	'脚本暂停',
-	'习惯分弹窗',
-	'全部播放完毕',
-	'获取课程数据失败',
-	'课程列表获取失败',
-	'元素加载失败',
-	'答题程序发生错误',
-	'作业/考试失败',
-	'登录失败',
-	'密码错误',
-	'账号或密码'
+	'习惯分弹窗'
 ];
 
 export const PAGE_EVENT_RE = new RegExp(PAGE_EVENT_KEYWORDS.join('|'));
@@ -192,9 +181,73 @@ export const PAGE_NOTIFY_SCRIPT = String.raw`
     // 现在只观察 light DOM 与已开放的 shadowRoot（下面 inspect 里的 el.shadowRoot），
     // closed shadow root 里的弹窗不再覆盖：宁可少收一条通知，也不能让整站判为异常脚本。
     // 同理，注入脚本不得新增任何可枚举的 window 全局、不得改写任何原生方法。
+    // ── 全屏透明遮罩点击穿透 ───────────────────────────────────────────────
+    // 网课平台（尤其智慧树）在视频播完时弹「继续学习/下一节」浮层，浮层关闭后
+    // 常残留一层全屏、无文字、高 z-index 的遮罩，把后续所有点击吃掉。
+    // 用户脚本的视频播完自动跳转因此点不动下一节，表现为「一直弹框、不跳转」，
+    // 手动点目录同样没反应（滚轮能过、点击过不去）。
+    //
+    // 这里只做一件事：把「全屏 + 无文字 + 非 OCS 自身 UI」的覆盖层设为
+    // pointer-events:none。不删除节点、不改原型、不碰任何原生方法，
+    // 因此不会触发平台的原生函数校验；对话框本身含文字，不受影响。
+    var MASK_HINT = '[class*="mask"],[class*="Mask"],[class*="overlay"],[class*="Overlay"],'
+      + '[class*="shade"],[class*="backdrop"],[class*="v-modal"],[data-mask]';
+    var maskReported = new WeakSet();
+    function coversViewport(el) {
+      var rect = el.getBoundingClientRect();
+      if (!rect || rect.width < 1 || rect.height < 1) return false;
+      return rect.width >= window.innerWidth * 0.9 && rect.height >= window.innerHeight * 0.9;
+    }
+    function hasVisibleText(el) {
+      var text = String(el.innerText || el.textContent || '').replace(/\s+/g, '');
+      return text.length > 0;
+    }
+    function enableClickThrough(el) {
+      try {
+        var style = getComputedStyle(el);
+        if (style.pointerEvents === 'none') return;
+        if (!coversViewport(el)) return;
+        if (hasVisibleText(el)) return;
+        // 含可交互子元素（按钮/输入框/链接）的浮层多半是真实弹窗，跳过
+        if (el.querySelector && el.querySelector('button,input,textarea,select,a[href]')) return;
+        el.style.setProperty('pointer-events', 'none', 'important');
+        // 便于排查：只报告一次，避免每 2s 刷屏
+        if (!maskReported.has(el)) {
+          maskReported.add(el);
+          try {
+            var tag = el.tagName ? el.tagName.toLowerCase() : '?';
+            var cls = String(el.className || '').slice(0, 80);
+            console.log('[ocs-notify] 已解除遮挡层点击拦截：' + tag + (cls ? '.' + cls : ''));
+          } catch (e) {}
+        }
+      } catch (e) {}
+    }
+    function sweepMasks() {
+      try {
+        var nodes = document.querySelectorAll(MASK_HINT);
+        for (var i = 0; i < nodes.length; i += 1) enableClickThrough(nodes[i]);
+        // 兜底：body 直属的 fixed 高 z-index 无文字层（类名不规范时也能命中）
+        var children = document.body ? document.body.children : [];
+        for (var j = 0; j < children.length; j += 1) {
+          var child = children[j];
+          if (!child || child.nodeType !== 1) continue;
+          var cs = getComputedStyle(child);
+          if (cs.position !== 'fixed') continue;
+          var z = parseInt(cs.zIndex || '0', 10);
+          if (!(z >= 100)) continue;
+          enableClickThrough(child);
+        }
+      } catch (e) {}
+    }
     function start() {
       observeRoot(document.documentElement);
       inspect(document.body);
+      // 顶层 frame 才需要处理；周期扫描成本很低（只查候选选择器）
+      if (window.top === window) {
+        sweepMasks();
+        setInterval(sweepMasks, 2000);
+        document.addEventListener('DOMContentLoaded', sweepMasks, { once: true });
+      }
     }
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', start, { once: true });
