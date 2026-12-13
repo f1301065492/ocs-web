@@ -17,10 +17,11 @@ import { PAGE_NOTIFY_SCRIPT, installPageNotifier } from '../ext/page-notify';
 import { listPagesExt, screenshotPageExt } from '../ext/worker-ext';
 import { clearLoginState } from '../ext/login-state';
 import { ensureLinuxDisplay } from '../ext/display';
+import { canOCR } from '../util/ocr';
 
 const { bgRedBright, bgBlueBright, bgYellowBright, bgGray } = new Chalk({ level: 2 });
 
-type AS = { name: string; configs: Record<string, Config> };
+type AS = { name: string; configs: Record<string, Config>; needOCR?: boolean };
 
 type BrowserInfo = { name: string; notes: string; tags: { color: string; name: string }[] };
 
@@ -1847,9 +1848,26 @@ async function runAutomationScripts(opts: {
 	if (automationScripts.length) {
 		await step(`正在执行自动化程序 - ${automationScripts.map((ps) => ps.name).join('、')} ...`);
 
+		// 需要 OCR 的自动化程序在缺少识别模块时无法破解验证码：提前明确告知，
+		// 否则表现为「浏览器启动了但一直停在登录页」，看不出是缺少 OCR 导致的。
+		const needOcrNames = automationScripts
+			.filter((ps) => {
+				if (ps.needOCR) return true;
+				const legacy = LegacyScriptMappings.find((m) => m.names.includes(ps.name));
+				const target = AutomationScripts.find((s) => s.name === ps.name) ?? legacy?.script;
+				return target?.needOCR === true;
+			})
+			.map((ps) => ps.name);
+		if (needOcrNames.length && !canOCR()) {
+			const message = `自动化程序 ${needOcrNames.join('、')} 需要 OCR 识别模块破解验证码，当前未安装，将无法自动登录（可在「软件设置 → 应用中心」安装，或手动完成验证码）。`;
+			console.warn(message);
+			await step([message], { loading: false, warn: true }).catch(() => {});
+		}
+
 		// 多平台脚本互不依赖，并行执行（各开各的 page），弱网下整体耗时从「串行累加」降为「最慢单个」；
-		// 单脚本 45s 总超时：超时关闭其页面终止后续操作，避免单脚本挂起拖垮整体初始化
-		const SCRIPT_TIMEOUT = 45 * 1000;
+		// 超时按脚本声明（script.timeout），未声明默认 1 分钟；含大量操作/OCR 识别流程的脚本声明 3 分钟。
+		// 超时关闭其页面终止后续操作，避免单脚本挂起拖垮整体初始化
+		const DEFAULT_SCRIPT_TIMEOUT = 60 * 1000;
 		await Promise.allSettled(
 			automationScripts.map(async (ps) => {
 				let configs = transformScriptConfigToRaw(ps.configs);
@@ -1864,6 +1882,7 @@ async function runAutomationScripts(opts: {
 					console.error('自动化程序错误：', ...msg.map((m) => ScriptWorker.getTransformedErrorMessage(m)))
 				);
 
+				const scriptTimeout = script.timeout ?? DEFAULT_SCRIPT_TIMEOUT;
 				const page = await browser.newPage();
 				const runPromise = script.run(page, configs, {
 					ocrApiUrl: `http://localhost:${serverPort}/ocr`,
@@ -1874,10 +1893,10 @@ async function runAutomationScripts(opts: {
 				try {
 					const result = await Promise.race([
 						runPromise.then(() => 'done' as const),
-						new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), SCRIPT_TIMEOUT))
+						new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), scriptTimeout))
 					]);
 					if (result === 'timeout') {
-						console.error(`自动化程序执行超时（${SCRIPT_TIMEOUT / 1000}s）：${ps.name}，已终止，可稍后手动重试`);
+						console.error(`自动化程序执行超时（${scriptTimeout / 1000}s）：${ps.name}，已终止，可稍后手动重试`);
 						// 关闭页面使脚本内 pending 的 Playwright 调用立即 reject，终止后续操作
 						await page.close().catch(() => {});
 						await runPromise.catch(() => {});

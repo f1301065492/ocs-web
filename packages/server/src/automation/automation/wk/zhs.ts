@@ -60,6 +60,8 @@ export const ZHSLoginScript = new AutomationScript(
 		icon: 'https://www.zhihuishu.com/',
 		// 登录流程含验证码破解（breakVerifyCode/breakSliderVerify），依赖 OCR 识别模块
 		needOCR: true,
+		// 验证码识别 + 滑块重试耗时较长，声明 3 分钟避免被默认 1 分钟超时中断
+		timeout: 3 * 60 * 1000,
 		async run(
 			page,
 			configs,
@@ -88,7 +90,12 @@ export const ZHSLoginScript = new AutomationScript(
 						// 单击第一个匹配的学校
 						await page.click('.el-select-dropdown__item:visible');
 
-						await page.fill('input[name="unid"]', configs.id);
+						// 学号登录同版改名：学号框可能为 unid，也可能与账号共用 username
+						if (await page.$('input[name="unid"]')) {
+							await page.fill('input[name="unid"]', configs.id);
+						} else {
+							await page.fill('input[name="username"]', configs.id);
+						}
 						await page.fill('input[type="password"]:visible', configs.password);
 						// 勾选用户协议，否则无法登录
 						await checkAgreement(page);
@@ -101,7 +108,13 @@ export const ZHSLoginScript = new AutomationScript(
 						await page.click('div[role="tab"]:has-text("账号登录")');
 						await page.waitForTimeout(1000);
 
-						await page.fill('input[name="mobile"]', configs.phone);
+						// 智慧树登录页已把手机号输入框从 input[name=mobile] 改为 input[name=username]
+						// （placeholder「请输入手机号或用户名」）。兼容两种命名，避免填不进手机号导致无法登录。
+						if (await page.$('input[name="mobile"]')) {
+							await page.fill('input[name="mobile"]', configs.phone);
+						} else {
+							await page.fill('input[name="username"]', configs.phone);
+						}
 						await page.fill('input[type="password"]:visible', configs.password);
 						// 勾选用户协议，否则无法登录
 						await checkAgreement(page);

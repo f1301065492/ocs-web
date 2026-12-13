@@ -215,7 +215,7 @@ export class ProcessManager {
 			this.records.set(uid, record);
 			this.writeRuntimeFile();
 
-			this.spawn(record, userscripts, options?.taskId);
+			this.spawn(record, userscripts, options?.taskId, options?.skipAutomation === true);
 
 			const timeout = new Promise<never>((_, reject) =>
 				setTimeout(() => reject(Object.assign(new Error('浏览器启动超时'), { code: 'LAUNCH_TIMEOUT' })), 600_000)
@@ -279,7 +279,12 @@ export class ProcessManager {
 		};
 	}
 
-	private spawn(record: ProcessRecord, userscripts: { userscripts: string[]; enabledScriptCount: number }, taskId?: string) {
+	private spawn(
+		record: ProcessRecord,
+		userscripts: { userscripts: string[]; enabledScriptCount: number },
+		taskId?: string,
+		skipAutomation = false
+	) {
 		const { entry, execArgv } = resolveWorkerEntry();
 		// 多开时按序号错开窗口，否则所有窗口完全叠在 (0,0)，VNC 桌面里无法区分
 		const slot = Math.max(0, this.records.size - 1) % 6;
@@ -333,7 +338,9 @@ export class ProcessManager {
 			store: this.buildWorkerStore(),
 			uid: record.uid,
 			cachePath: browser.cachePath,
-			automationScripts: JSON.parse(JSON.stringify(browser.automationScripts || [])),
+			// skipAutomation（onlyLaunch）：不把自动化程序下发给 worker，
+			// 避免调用方临时改写 browser.automationScripts 造成共享状态竞争
+			automationScripts: skipAutomation ? [] : JSON.parse(JSON.stringify(browser.automationScripts || [])),
 			browserInfo: {
 				name: browser.name,
 				notes: browser.notes || '',
@@ -504,13 +511,9 @@ export class ProcessManager {
 	async onlyLaunch(uid: string): Promise<void> {
 		const browser = findBrowser(serverStore.render.browser.root, uid);
 		if (!browser) throw new Error(`浏览器不存在: ${uid}`);
-		const original = browser.automationScripts;
-		browser.automationScripts = [];
-		try {
-			await this.launch(uid, { skipAutomation: true });
-		} finally {
-			browser.automationScripts = original;
-		}
+		// 不再临时清空 browser.automationScripts：那会改写共享的 store 节点，
+		// 并发的启动请求可能读到被清空的列表而漏跑自动化程序。
+		await this.launch(uid, { skipAutomation: true });
 	}
 
 	setScreencast(uid: string, active: boolean, params?: any): void {

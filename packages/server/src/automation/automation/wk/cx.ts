@@ -52,6 +52,8 @@ export const CXLoginScript = new AutomationScript(
 		icon: 'https://www.chaoxing.com/',
 		// 登录流程含验证码破解（breakVerifyCode/breakSliderVerify），依赖 OCR 识别模块
 		needOCR: true,
+		// 验证码识别 + 滑块重试（最多 5 次）远超默认 1 分钟，声明 3 分钟避免被超时中断
+		timeout: 3 * 60 * 1000,
 		async run(
 			page,
 			configs,
@@ -86,7 +88,9 @@ export const CXLoginScript = new AutomationScript(
 						await page.fill('#phone', configs.phone);
 						await page.fill('#pwd', configs.password);
 
-						await login(page);
+						// 必须传 options：否则 opts.ocrApiUrl 为空，验证码/滑块永远不会自动破解，
+						// 表现为“浏览器启动了但停在登录页、没有自动登录”
+						await login(page, options);
 					}
 				}
 			} catch (err) {
