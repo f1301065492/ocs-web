@@ -137,7 +137,11 @@ docker compose logs -f
 | `TZ` | `Asia/Shanghai` | 时区 |
 | `SHM_SIZE` | `1gb` | Docker 共享内存；多浏览器建议 1–2GB |
 | `SCREEN` | `1920x1080x24` | Xvfb 分辨率 |
-| `INSTALL_OCR` | `0` | 构建时内置 ddddocr（离线 OCR） |
+| `OCS_OCR_API_URL` | `http://ocs-ocr:8000` | 独立 OCR 服务地址（`ocs-ocr` 容器）；不配则回退镜像内 CLI（旧部署/桌面版） |
+| `OCR_IMAGE_TAG` | `latest` | 独立 OCR 服务镜像 tag |
+
+> OCR 已拆成独立容器 `ocs-ocr`（`packages/ocr-service`，含 ddddocr），OCS 镜像不再内置。
+> 重建 OCS 镜像只需构建 `ocs-web`，OCR 容器不受影响；`docker compose up -d` 会同时拉起两个服务。
 
 ## 远程 API
 

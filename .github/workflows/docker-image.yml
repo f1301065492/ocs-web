@@ -7,11 +7,6 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      install_ocr:
-        description: 'Bundle ddddocr (offline OCR) into the image'
-        type: boolean
-        default: false
 
 concurrency:
   group: container-image-${{ github.ref }}
@@ -69,8 +64,6 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            INSTALL_OCR=${{ github.event_name == 'workflow_dispatch' && inputs.install_ocr == true && '1' || '0' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
