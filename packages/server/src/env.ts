@@ -4,13 +4,37 @@ function bool(value: string | undefined): boolean {
 	return value === '1' || value === 'true' || value === 'yes';
 }
 
+/** 外部 Chrome 服务地址（配置后由独立 ocs-chrome 容器提供浏览器） */
+const chromeApiUrl = String(process.env.OCS_CHROME_API_URL || '').trim();
+
+/** 从 OCS 容器内部看，外部 Chrome 服务的主机名（用于拼 CDP / VNC 地址） */
+function chromeHost(): string {
+	if (process.env.OCS_CHROME_HOST) return process.env.OCS_CHROME_HOST;
+	if (!chromeApiUrl) return '';
+	try {
+		return new URL(chromeApiUrl).hostname;
+	} catch {
+		return '';
+	}
+}
+
 export const env = {
 	dataDir: path.resolve(process.env.OCS_DATA_DIR || path.join(process.cwd(), 'data')),
 	webPort: Number(process.env.OCS_WEB_PORT || process.env.PORT || 8080),
 	apiPort: Number(process.env.OCS_API_PORT || 15320),
 	apiEnabled: bool(process.env.OCS_API_ENABLED),
 	innerPort: Number(process.env.OCS_INNER_PORT || 15319),
-	innerHost: '127.0.0.1',
+	/** 内部服务监听地址：远程 Chrome 模式下需允许 Chrome 容器访问 */
+	innerHost: process.env.OCS_INNER_HOST || (chromeApiUrl ? '0.0.0.0' : '127.0.0.1'),
+	/** 浏览器（远程 Chrome）访问 OCS 内部服务时用的主机名，如 ocs-web */
+	browserServerHost: process.env.OCS_BROWSER_SERVER_HOST || '127.0.0.1',
+	/** 外部 Chrome 服务地址；为空时使用本地 launchPersistentContext（桌面版/旧部署） */
+	chromeApiUrl,
+	/** 外部 Chrome 服务主机名（CDP webSocket / VNC 代理用） */
+	chromeHost: chromeHost(),
+	/** VNC（websockify）代理目标，默认与 Chrome 服务同主机 */
+	vncHost: process.env.OCS_VNC_HOST || chromeHost() || '127.0.0.1',
+	vncPort: Number(process.env.OCS_VNC_PORT || 6080),
 	adminUser: process.env.OCS_ADMIN_USER || 'admin',
 	adminPassword: process.env.OCS_ADMIN_PASSWORD || '',
 	adminPasswordHash: process.env.OCS_ADMIN_PASSWORD_HASH || '',

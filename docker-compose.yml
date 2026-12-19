@@ -19,16 +19,50 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # 独立 Chrome 服务（“系统浏览器”容器）：Chrome/Chromium + Xvfb + VNC + CDP broker。
+  # 重建 OCS 镜像时不用动它；浏览器 profile、下载、扩展走同一个 /data 卷。
+  ocs-chrome:
+    build:
+      context: ./packages/chrome-service
+      args:
+        CHROME_URL: ${CHROME_URL:-}
+    image: ocs-chrome:${CHROME_IMAGE_TAG:-latest}
+    container_name: ocs-chrome
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      SCREEN: ${SCREEN:-1920x1080x24}
+      OCS_DISABLE_XVFB: ${OCS_DISABLE_XVFB:-0}
+      OCS_DISABLE_VNC: ${OCS_DISABLE_VNC:-0}
+      OCS_DISABLE_WM: ${OCS_DISABLE_WM:-0}
+      OCS_DATA_DIR: /data
+      # 浏览器内硬编码的 localhost:15319 会被转发到这里
+      OCS_BROWSER_SERVER_HOST: ${OCS_BROWSER_SERVER_HOST:-ocs-web}
+      OCS_INNER_PORT: ${OCS_INNER_PORT:-15319}
+    volumes:
+      - ocs-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   ocs-web:
     build:
       context: .
-      args:
-        CHROME_URL: ${CHROME_URL:-}
     image: ocs-web:${OCS_IMAGE_TAG:-latest}
     container_name: ocs-web
     restart: unless-stopped
     depends_on:
       ocs-ocr:
+        condition: service_healthy
+      ocs-chrome:
         condition: service_healthy
     shm_size: ${SHM_SIZE:-1gb}
     ports:
@@ -52,20 +86,21 @@ services:
       OCS_MASTER_KEY: ${OCS_MASTER_KEY:-}
       OCS_MAX_BROWSERS: ${OCS_MAX_BROWSERS:-4}
       OCS_MAX_LAUNCH_CONCURRENT: ${OCS_MAX_LAUNCH_CONCURRENT:-2}
-      OCS_BROWSER_PATH: ${OCS_BROWSER_PATH:-/opt/chrome/chrome/chrome}
       OCS_WINDOW_SIZE: ${OCS_WINDOW_SIZE:-1440,900}
       OCS_HEADLESS: ${OCS_HEADLESS:-0}
       OCS_ALLOW_UNSUPPORTED_BROWSER: ${OCS_ALLOW_UNSUPPORTED_BROWSER:-0}
       OCS_SKIP_ENV_SETUP: ${OCS_SKIP_ENV_SETUP:-0}
       OCS_SKIP_EXTENSION_CHECK: ${OCS_SKIP_EXTENSION_CHECK:-0}
-      SCREEN: ${SCREEN:-1920x1080x24}
-      OCS_DISABLE_XVFB: ${OCS_DISABLE_XVFB:-0}
-      OCS_DISABLE_VNC: ${OCS_DISABLE_VNC:-0}
-      OCS_DISABLE_WM: ${OCS_DISABLE_WM:-0}
       OCS_DSH_GATEWAY: ${OCS_DSH_GATEWAY:-http://host.docker.internal:8085}
       OCS_DSH_HOME_IN_DSH: ${OCS_DSH_HOME_IN_DSH:-/root/.dsh}
       # 走独立 OCR 容器；不配则回退镜像内置 CLI（仅旧部署/桌面版）
       OCS_OCR_API_URL: ${OCS_OCR_API_URL:-http://ocs-ocr:8000}
+      # 走独立 Chrome 服务；不配则回退本地 launchPersistentContext（桌面版/旧部署）
+      OCS_CHROME_API_URL: ${OCS_CHROME_API_URL:-http://ocs-chrome:9000}
+      # 受控浏览器访问 OCS 内部服务（导航页、本地脚本）的主机名；测试容器需覆盖为自己的容器名
+      OCS_BROWSER_SERVER_HOST: ${OCS_BROWSER_SERVER_HOST:-ocs-web}
+      # 内部服务需监听容器网络，供 ocs-chrome 访问（15319 不映射到宿主机）
+      OCS_INNER_HOST: ${OCS_INNER_HOST:-0.0.0.0}
     volumes:
       - ocs-data:/data
       # DSH 数据目录（DSH 的 ~/.dsh）。桥接要往里写 cordis.patch.yml，

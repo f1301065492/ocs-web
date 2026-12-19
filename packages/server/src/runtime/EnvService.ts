@@ -10,6 +10,7 @@ import { serverStore } from '../store';
 import { createLogger } from '../util/logger';
 import { downloadFile } from '../util/download';
 import { getExtensionPaths } from '../util/browser';
+import { isRemoteChrome } from '../util/chrome-service';
 
 const logger = createLogger('env');
 
@@ -42,7 +43,8 @@ export class EnvService {
 
 	private async doEnsure(onProgress?: (message: string) => void): Promise<void> {
 		onProgress?.('正在检查浏览器环境...');
-		const browserPath = await this.ensureBrowserPath(onProgress);
+		// 外部 Chrome 服务模式：不检测/下载本地浏览器，路径用占位值
+		const browserPath = isRemoteChrome() ? 'remote' : await this.ensureBrowserPath(onProgress);
 		serverStore.render.setting = serverStore.render.setting || {};
 		serverStore.render.setting.launchOptions = serverStore.render.setting.launchOptions || {
 			custom: false,
@@ -67,6 +69,9 @@ export class EnvService {
 	}
 
 	getValidBrowsers(): ValidBrowser[] {
+		if (isRemoteChrome()) {
+			return [{ name: '外部 Chrome 服务（ocs-chrome）', path: 'remote' }];
+		}
 		const list: ValidBrowser[] = [];
 		const builtin = this.builtinPath();
 		if (exists(builtin)) list.push({ name: '软件内置浏览器-谷歌(Chrome)', path: builtin });
@@ -119,7 +124,8 @@ export class EnvService {
 	}
 
 	getBrowserPath(): string | undefined {
-		const configured = serverStore.render?.setting?.launchOptions?.executablePath;
+		if (isRemoteChrome()) return 'remote';
+        const configured = serverStore.render?.setting?.launchOptions?.executablePath;
 		if (exists(configured)) return configured;
 		if (exists(env.browserPath)) return env.browserPath;
 		return this.getValidBrowsers()[0]?.path;

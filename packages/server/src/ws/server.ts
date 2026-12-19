@@ -6,6 +6,7 @@ import { processManager, RuntimeEvent } from '../runtime/ProcessManager';
 import { dispatchCall, RpcContext } from './handlers';
 import { encodeFrame } from './protocol';
 import { createLogger } from '../util/logger';
+import { env } from '../env';
 
 const logger = createLogger('ws');
 
@@ -76,14 +77,21 @@ let wss: WebSocketServer | undefined;
  * 把 WebSocket 升级请求原样转发给容器内的 noVNC/websockify。
  * 只替换请求行与 Host，其余握手头（Sec-WebSocket-Key / Protocol 等）原样保留。
  */
-function proxyWebSocket(port: number, upstreamPath: string, req: http.IncomingMessage, socket: any, head: Buffer): void {
-	const upstream = net.connect(port, '127.0.0.1', () => {
+function proxyWebSocket(
+	host: string,
+	port: number,
+	upstreamPath: string,
+	req: http.IncomingMessage,
+	socket: any,
+	head: Buffer
+): void {
+	const upstream = net.connect(port, host, () => {
 		const lines = [`${req.method || 'GET'} ${upstreamPath} HTTP/1.1`];
 		for (const [key, value] of Object.entries(req.headers)) {
 			if (value === undefined || key.toLowerCase() === 'host') continue;
 			lines.push(`${key}: ${Array.isArray(value) ? value.join(', ') : value}`);
 		}
-		lines.push(`Host: 127.0.0.1:${port}`);
+		lines.push(`Host: ${host}:${port}`);
 		upstream.write(lines.join('\r\n') + '\r\n\r\n');
 		if (head && head.length) upstream.write(head);
 		upstream.pipe(socket);
@@ -123,7 +131,7 @@ export function startWsHub(server: http.Server): WebSocketServer {
 				socket.destroy();
 				return;
 			}
-			proxyWebSocket(6080, '/websockify', req, socket, head);
+			proxyWebSocket(env.vncHost, env.vncPort, '/websockify', req, socket, head);
 			return;
 		}
 

@@ -1,5 +1,11 @@
 # syntax=docker/dockerfile:1
 
+# ---------- noVNC 静态资源（仅取 /usr/share/novnc，不把 python 依赖带进运行时） ----------
+FROM debian:bookworm-slim AS novnc
+RUN apt-get -o Acquire::Retries=5 update \
+	&& apt-get install -y --no-install-recommends novnc \
+	&& rm -rf /var/lib/apt/lists/*
+
 # ---------- build ----------
 FROM node:22-bookworm-slim AS builder
 ENV PNPM_HOME=/pnpm
@@ -23,8 +29,6 @@ RUN pnpm --filter @ocs-desktop/common build \
 
 # ---------- runtime ----------
 FROM node:22-bookworm-slim AS runtime
-ARG TARGETARCH
-ARG CHROME_URL=""
 
 ENV DEBIAN_FRONTEND=noninteractive \
 	LANG=C.UTF-8 \
@@ -35,7 +39,6 @@ ENV DEBIAN_FRONTEND=noninteractive \
 	OCS_WEB_PORT=8080 \
 	OCS_API_PORT=15320 \
 	OCS_INNER_PORT=15319 \
-	OCS_BROWSER_PATH=/opt/chrome/chrome/chrome \
 	PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
 	HOME=/data \
 	XDG_CONFIG_HOME=/data/.config \
@@ -67,69 +70,7 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get install -y --no-install-reco
 	iproute2 \
 	tzdata \
 	openssh-client \
-	xvfb \
-	x11-utils \
-	x11vnc \
-	novnc \
-	websockify \
-	fluxbox \
-	fonts-noto-cjk \
-	fonts-liberation \
-	fonts-noto-color-emoji \
-	fonts-symbola \
-	libnss3 \
-	libnspr4 \
-	libxss1 \
-	libxtst6 \
-	libgtk-3-0 \
-	libnotify4 \
-	libatspi2.0-0 \
-	libuuid1 \
-	libsecret-1-0 \
-	libgbm1 \
-	libxkbcommon0 \
-	libxkbcommon-x11-0 \
-	libasound2 \
-	libcups2 \
-	libdrm2 \
-	libdbus-1-3 \
-	libx11-xcb1 \
-	libxcb-dri3-0 \
-	libxcomposite1 \
-	libxdamage1 \
-	libxfixes3 \
-	libxrandr2 \
-	libxshmfence1 \
-	libegl1 \
-	libgl1 \
-	libglx0 \
-	libpango-1.0-0 \
-	libcairo2 \
-	libatk1.0-0 \
-	libatk-bridge2.0-0 \
-	libgdk-pixbuf-2.0-0 \
 	&& rm -rf /var/lib/apt/lists/*
-
-# arm64 没有官方 Chrome for Testing Linux 构建，使用 Debian Chromium
-RUN if [ "$TARGETARCH" = "arm64" ] || [ "$TARGETARCH" = "aarch64" ]; then \
-		apt-get update && apt-get install -y --no-install-recommends chromium && rm -rf /var/lib/apt/lists/*; \
-	fi
-
-# x64 使用 Chrome for Testing 137（最后支持命令行加载扩展的稳定版本，含 H.264/AAC）
-RUN if [ "$TARGETARCH" = "amd64" ] || [ "$TARGETARCH" = "x86_64" ] || [ -z "$TARGETARCH" ]; then \
-		set -eux; \
-		URL="${CHROME_URL:-https://registry.npmmirror.com/-/binary/chrome-for-testing/137.0.7151.55/linux64/chrome-linux64.zip}"; \
-		curl -fL --retry 3 --retry-delay 2 "$URL" -o /tmp/chrome.zip \
-			|| curl -fL --retry 3 --retry-delay 2 \
-				"https://storage.googleapis.com/chrome-for-testing-public/137.0.7151.55/linux64/chrome-linux64.zip" \
-				-o /tmp/chrome.zip; \
-		echo "ffedd41a261f26e2e60e5d1692e0955c292caffafd15865344d21b845554a3d4  /tmp/chrome.zip" | sha256sum -c -; \
-		mkdir -p /opt/chrome; \
-		unzip -q /tmp/chrome.zip -d /opt/chrome; \
-		mv /opt/chrome/chrome-linux64 /opt/chrome/chrome; \
-		chmod +x /opt/chrome/chrome/chrome; \
-		rm -f /tmp/chrome.zip; \
-	fi
 
 WORKDIR /app
 RUN corepack enable
@@ -143,9 +84,9 @@ RUN pnpm install --prod --frozen-lockfile --ignore-scripts
 COPY --from=builder /app/packages/common/lib packages/common/lib
 COPY --from=builder /app/packages/server/dist packages/server/dist
 COPY --from=builder /app/packages/web/dist packages/web/dist
-COPY packages/ocr-cli/ocr_cli.py /opt/ocs/ocr_cli.py
 COPY tools /app/tools
 COPY docker/entrypoint.sh /usr/local/bin/ocs-entrypoint
+COPY --from=novnc /usr/share/novnc /usr/share/novnc
 
 RUN chmod +x /usr/local/bin/ocs-entrypoint \
 	&& useradd --create-home --uid 1001 --shell /bin/sh ocs \

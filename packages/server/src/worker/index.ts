@@ -18,6 +18,8 @@ import { listPagesExt, screenshotPageExt } from '../ext/worker-ext';
 import { clearLoginState } from '../ext/login-state';
 import { ensureLinuxDisplay } from '../ext/display';
 import { canOCR } from '../util/ocr';
+import { env } from '../env';
+import { isRemoteChrome, launchRemoteChrome, closeRemoteChrome } from '../util/chrome-service';
 
 const { bgRedBright, bgBlueBright, bgYellowBright, bgGray } = new Chalk({ level: 2 });
 
@@ -183,7 +185,7 @@ export class ScriptWorker implements ScriptWorkerContract {
 		const start_time = Date.now();
 
 		/** =============================== 检测谷歌浏览器是否可用 =============================== */
-		if (!fs.existsSync(options.executablePath)) {
+		if (!isRemoteChrome() && !fs.existsSync(options.executablePath)) {
 			console.error(
 				ScriptWorker.lang(
 					'error_when_executable_not_found',
@@ -272,7 +274,7 @@ export class ScriptWorker implements ScriptWorkerContract {
 				extensionPaths: this.extensionPaths,
 				// 起始页：自定义导航页（localhost）或浏览器默认新标签页
 				startPage: this.bookmarkPageEnabled
-					? `http://localhost:${
+					? `http://${env.browserServerHost}:${
 							this.store?.server.port || DEFAULT_SERVER_PORT
 					  }/bookmarks.html?uid=${encodeURIComponent(this.uid)}`
 					: 'chrome://newtab',
@@ -341,6 +343,9 @@ export class ScriptWorker implements ScriptWorkerContract {
 	 */
 	async getResourceUsage(): Promise<{ mb: number; cpuTime: number }> {
 		if (!this.browser) return { mb: 0, cpuTime: 0 };
+		// 远程 Chrome 的进程不在本容器内：CDP 返回的 PID 在本容器 /proc 里对不上，
+		// 直接统计会误读其他进程的内存，这里先跳过（不影响浏览器使用）。
+		if (isRemoteChrome()) return { mb: 0, cpuTime: 0 };
 		try {
 			const pwBrowser = this.browser.browser();
 			if (!pwBrowser) return { mb: 0, cpuTime: 0 };
@@ -416,6 +421,10 @@ export class ScriptWorker implements ScriptWorkerContract {
 			new Promise((resolve) => setTimeout(resolve, 10 * 1000))
 		]);
 		this.browser = undefined;
+		if (isRemoteChrome()) {
+			// connectOverCDP 的 browser.close() 只断开连接，不会杀掉 ocs-chrome 里的 Chrome 进程
+			await closeRemoteChrome(this.uid).catch(() => {});
+		}
 		send('browser-closed');
 		process.exit();
 	}
@@ -438,6 +447,9 @@ export class ScriptWorker implements ScriptWorkerContract {
 			await this.browser?.close();
 		} catch {}
 		this.browser = undefined;
+		if (isRemoteChrome()) {
+			await closeRemoteChrome(this.uid).catch(() => {});
+		}
 	}
 
 	/**
@@ -1351,7 +1363,7 @@ function createStepFunction(page: Page, serverPort: number): StepTips {
 	return async (tips, opts) => {
 		const { loading = true, warn = false } = opts || {};
 		const state = { tips: Array.isArray(tips) ? tips : [tips], loading, warn };
-		const navOrigin = `http://localhost:${serverPort}`;
+		const navOrigin = `http://${env.browserServerHost}:${serverPort}`;
 
 		try {
 			// 定位导航页：起始页 goto 与导航完成存在时序窗口，轮询等待（8s 超时则跳过提示，不破坏页面）
@@ -1441,10 +1453,15 @@ export async function launchBrowser({
 	if (config?.clear_login_on_launch) {
 		clearLoginState(userDataDir);
 	}
-	// [ocs-ext] 服务器/容器没有 XServer 时自动准备 Xvfb；Xvfb 不可用则退回无头模式
-	headless = await ensureLinuxDisplay(headless);
+	const remoteChrome = isRemoteChrome();
+	// [ocs-ext] 本地模式下服务器/容器没有 XServer 时自动准备 Xvfb；Xvfb 不可用则退回无头模式。
+	// 远程 Chrome 模式下由 ocs-chrome 容器自带 Xvfb，OCS 容器不再需要显示环境。
+	if (!remoteChrome) {
+		headless = await ensureLinuxDisplay(headless);
+	}
 	console.log(
-		`[显示] DISPLAY=${process.env.DISPLAY || '(空)'} WAYLAND_DISPLAY=${process.env.WAYLAND_DISPLAY || '(空)'} ` +
+		`[显示] ${remoteChrome ? '远程 Chrome（ocs-chrome）' : '本地 Chrome'} ` +
+			`DISPLAY=${process.env.DISPLAY || '(空)'} WAYLAND_DISPLAY=${process.env.WAYLAND_DISPLAY || '(空)'} ` +
 			`XAUTHORITY=${process.env.XAUTHORITY ? '有' : '无'} headless=${headless}`
 	);
 	return new Promise<void>((resolve, reject) => {
@@ -1460,55 +1477,92 @@ export async function launchBrowser({
 				`WAYLAND_DISPLAY=${process.env.WAYLAND_DISPLAY || '(空)'}`,
 				`XDG_SESSION_TYPE=${process.env.XDG_SESSION_TYPE || '(空)'}`,
 				'→',
-				process.env.DISPLAY ? '--ozone-platform-hint=auto' : '--ozone-platform=wayland'
+				remoteChrome
+					? '远程 Chrome（使用 ocs-chrome 的 Xvfb）'
+					: process.env.DISPLAY
+					? '--ozone-platform-hint=auto'
+					: '--ozone-platform=wayland'
 			);
 		}
 
 		// 跟随系统时不覆盖 Playwright locale 与 Chromium --lang，其余情况缺省回退简体中文
 		const locale = config?.language === 'system' ? undefined : config?.language || DEFAULT_BROWSER_LOCALE;
 
-		chromium
-			.launchPersistentContext(userDataDir, {
-				headless,
-				viewport: null,
-				executablePath,
-				ignoreHTTPSErrors: true,
-				acceptDownloads: true,
-				// 默认中文环境：navigator.language / Accept-Language / 时区（language=system 时不注入 locale）
-				...(locale ? { locale } : {}),
-				timezoneId: process.env.TZ || 'Asia/Shanghai',
-				extraHTTPHeaders: locale ? { 'Accept-Language': `${locale},zh;q=0.9,en;q=0.8` } : {},
-				ignoreDefaultArgs: ['--disable-extensions', '--enable-automation'],
-				args: [
-					`--window-position=${process.env.OCS_WINDOW_POSITION || '0,0'}`,
-					`--window-size=${process.env.OCS_WINDOW_SIZE || '1440,900'}`,
-					'--no-first-run',
-					'--no-default-browser-check',
-					'--allow-file-access-from-files',
-					'--disable-dev-shm-usage',
-					// Linux：ignoreDefaultArgs 移除了 Playwright 默认的 --no-sandbox（沙箱启用），
-					// 而解压分发的 chrome-sandbox 无法满足 setuid root 要求，
-					// 且 Ubuntu 23.10+ AppArmor 限制非受限程序创建 user namespace（兜底方案同样被封堵），
-					// 显式禁用沙箱避免内置浏览器无法启动（与主进程 --no-sandbox 行为一致）；
-					// --disable-setuid-sandbox 一并关闭 setuid 沙箱助手（2.x AppImage 修复移植）
-					...(process.platform === 'linux'
-						? [
-								'--no-sandbox',
-								'--disable-setuid-sandbox',
-								// 显示平台按环境探测：纯 Wayland 会话无 DISPLAY，Chrome 默认走 X11
-								// 报 "Missing X server" → 强制 Wayland；有 DISPLAY 走 X11 正常路径
-								process.env.DISPLAY ? '--ozone-platform-hint=auto' : '--ozone-platform=wayland'
-						  ]
-						: []),
-					// [ocs-ext] 使用 Xvfb 时强制 X11，避免继承 WAYLAND_DISPLAY 后 Chromium 走 Wayland
-					...(process.platform === 'linux' && process.env.DISPLAY && !headless ? ['--ozone-platform=x11'] : []),
-					// 浏览器增强（防休眠/防冻结）附加参数，开关关闭时为空数组
-					...formatBrowserEnhancementArgs(config),
-					...args,
-					// 指定语言时置于外部参数之后避免被覆盖；跟随系统时不注入 --lang
-					...(locale ? [`--lang=${locale}`, `--accept-lang=${locale},zh;q=0.9,en;q=0.8`] : [])
-				]
-			})
+		const localeHeaders = locale ? { 'Accept-Language': `${locale},zh;q=0.9,en;q=0.8` } : {};
+		const launchArgs = [
+			`--window-position=${process.env.OCS_WINDOW_POSITION || '0,0'}`,
+			`--window-size=${process.env.OCS_WINDOW_SIZE || '1440,900'}`,
+			'--no-first-run',
+			'--no-default-browser-check',
+			'--allow-file-access-from-files',
+			'--disable-dev-shm-usage',
+			// Linux：ignoreDefaultArgs 移除了 Playwright 默认的 --no-sandbox（沙箱启用），
+			// 而解压分发的 chrome-sandbox 无法满足 setuid root 要求，
+			// 且 Ubuntu 23.10+ AppArmor 限制非受限程序创建 user namespace（兜底方案同样被封堵），
+			// 显式禁用沙箱避免内置浏览器无法启动（与主进程 --no-sandbox 行为一致）；
+			// --disable-setuid-sandbox 一并关闭 setuid 沙箱助手（2.x AppImage 修复移植）
+			...(process.platform === 'linux'
+				? [
+						'--no-sandbox',
+						'--disable-setuid-sandbox',
+						// 显示平台按环境探测：远程 Chrome 由 ocs-chrome 容器的 Xvfb 提供 DISPLAY；
+						// 本地模式沿用原探测逻辑（纯 Wayland 会话无 DISPLAY → 强制 Wayland）
+						...(remoteChrome
+							? headless
+								? []
+								: ['--ozone-platform=x11']
+							: [process.env.DISPLAY ? '--ozone-platform-hint=auto' : '--ozone-platform=wayland'])
+				  ]
+				: []),
+			// [ocs-ext] 本地模式使用 Xvfb 时强制 X11，避免继承 WAYLAND_DISPLAY 后 Chromium 走 Wayland
+			...(process.platform === 'linux' && !remoteChrome && process.env.DISPLAY && !headless
+				? ['--ozone-platform=x11']
+				: []),
+			// 浏览器增强（防休眠/防冻结）附加参数，开关关闭时为空数组
+			...formatBrowserEnhancementArgs(config),
+			...args,
+			// 指定语言时置于外部参数之后避免被覆盖；跟随系统时不注入 --lang
+			...(locale ? [`--lang=${locale}`, `--accept-lang=${locale},zh;q=0.9,en;q=0.8`] : [])
+		];
+
+		const contextPromise: Promise<BrowserContext> = remoteChrome
+			? launchRemoteChrome({
+					uid,
+					userDataDir,
+					args: launchArgs,
+					headless,
+					tz: process.env.TZ || 'Asia/Shanghai',
+					ignoreHTTPSErrors: true
+			  }).then(async (session) => {
+					try {
+						const browser = await chromium.connectOverCDP(session.wsEndpoint);
+						// connectOverCDP 给的是 Chrome 的默认 profile 上下文（即 persistent context）
+						const context = browser.contexts()[0] || (await browser.newContext());
+						if (locale) {
+							await context.setExtraHTTPHeaders(localeHeaders).catch(() => {});
+						}
+						console.log(`[远程 Chrome] 已连接 ${session.wsEndpoint}（uid=${uid}）`);
+						return context;
+					} catch (err) {
+						await closeRemoteChrome(uid).catch(() => {});
+						throw err;
+					}
+			  })
+			: chromium.launchPersistentContext(userDataDir, {
+					headless,
+					viewport: null,
+					executablePath,
+					ignoreHTTPSErrors: true,
+					acceptDownloads: true,
+					// 默认中文环境：navigator.language / Accept-Language / 时区（language=system 时不注入 locale）
+					...(locale ? { locale } : {}),
+					timezoneId: process.env.TZ || 'Asia/Shanghai',
+					extraHTTPHeaders: localeHeaders,
+					ignoreDefaultArgs: ['--disable-extensions', '--enable-automation'],
+					args: launchArgs
+			  });
+
+		contextPromise
 			.then(async (browser) => {
 				// 恢复浏览器原生下载行为（behavior:'default'，保留 download 事件）：
 				// 下载气泡显示真实文件名、文件原生落盘到"文件下载"目录；

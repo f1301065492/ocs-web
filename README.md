@@ -1,6 +1,6 @@
 # OCS Web（Docker 可部署的浏览器版）
 
-把原来的 OCS Desktop（Electron 桌面软件）重构为**独立的 Web 应用**：服务端直接运行 Playwright + Chromium，管理员通过浏览器访问界面，完成浏览器多开、脚本管理、自动化登录、实时画面与鼠标键盘控制等全部操作。
+把原来的 OCS Desktop（Electron 桌面软件）重构为**独立的 Web 应用**：服务端通过 Playwright 调用独立的 Chrome 服务容器（系统浏览器模式，不把 Chrome 内置进 OCS 镜像），管理员通过浏览器访问界面，完成浏览器多开、脚本管理、自动化登录、实时画面与鼠标键盘控制等全部操作。
 
 - 不依赖原 deb / 原 Docker 镜像 / Electron 运行时；
 - `docker compose up -d --build` 即可部署；
@@ -28,18 +28,23 @@
                     │ Node 22 服务端                       │
                     │  公共 Web  :8080  SPA + WS RPC + 登录 │
                     │  远程 API  :15320 /api/v1 + SSE      │
-                    │  内部服务  :15319 仅 127.0.0.1        │
-                    │     书签页 / 图标 / OCR / 本地脚本     │
+                    │  内部服务  :15319（容器网络）          │
+                    │     书签页 / 图标 / 本地脚本           │
                     │  ProcessManager                      │
                     │    └─ worker 子进程（每浏览器一个）    │
-                    │         └─ Playwright → Chromium     │
-                    │              Xvfb :99（有头模式）      │
                     └──────────────┬──────────────────────┘
-                                   ▼
-                             /data 持久卷
+                                   │ CDP / HTTP（容器网络，不映射宿主机）
+              ┌────────────────────┼─────────────────────┐
+              ▼                    ▼                     ▼
+       ┌─────────────┐     ┌───────────────┐     ┌──────────────────┐
+       │ ocs-ocr     │     │ ocs-chrome    │     │ /data 持久卷      │
+       │ ddddocr     │     │ Chrome+Chrome │     │ profile/下载/扩展 │
+       │ :8000       │     │ Xvfb+VNC :9000│     │ 三容器共享         │
+       └─────────────┘     └───────────────┘     └──────────────────┘
 ```
 
-- 受控浏览器与 Web 服务在同一容器内运行；画面通过 WebSocket 二进制帧推送到管理员页面，输入通过 CDP 转发，不再需要 noVNC。
+- 受控浏览器由独立的 `ocs-chrome` 容器提供（Chrome/Chromium + Xvfb + VNC + CDP broker），OCS 主容器只保留 Node 服务；画面通过 WebSocket 二进制帧推送到管理员页面，输入通过 CDP 转发。
+- `ocs-web` 与 `ocs-chrome` 共享 `/data` 卷且挂载路径一致，因此浏览器 profile、扩展、下载目录在两侧路径相同；重建 OCS 镜像不会动 Chrome/OCR 容器，升级 Chrome 也只需重建 `ocs-chrome`。
 - 管理端不依赖任何打开的标签页：关闭浏览器页面后，受控浏览器和自动化继续运行；远程 API 也照常可用。
 
 ## 环境要求
@@ -49,10 +54,10 @@
 | Docker | 20.10+，推荐 Compose v2 |
 | 架构 | `amd64`（x64，推荐）或 `arm64` |
 | 内存 | 最低 2GB（1 个浏览器），建议 4GB+ |
-| 磁盘 | 镜像约 1.5–2GB，浏览器 profile 与下载另计 |
+| 磁盘 | OCS 镜像不含 Chrome；`ocs-chrome` 独立镜像约 1.7GB，另有浏览器 profile 与下载 |
 | 网络 | 首次启动需要访问 `cdn.ocsjs.com` 下载脚本管理器/官方脚本 |
 
-> `arm64` 使用 Debian Chromium，可能缺少 H.264/AAC 专有编解码器，部分网课视频无法播放；x64 内置 Chrome for Testing 137，含完整编解码器。
+> `ocs-chrome` 在 `arm64` 上使用 Debian Chromium，可能缺少 H.264/AAC 专有编解码器，部分网课视频无法播放；x64 使用 Chrome for Testing 137，含完整编解码器。
 
 ## 快速开始
 
@@ -67,8 +72,8 @@ docker compose logs -f
 
 首次启动会：
 
-1. 启动 Xvfb；
-2. 启动 Web / 内部服务 / 远程 API（如开启）；
+1. 启动 OCS Web / 内部服务 / 远程 API（如开启）；
+2. 同时启动 `ocs-chrome`（内含 Xvfb/VNC + CDP broker）与 `ocs-ocr`；
 3. 登录后创建浏览器时自动检测环境：缺失脚本管理器或官方脚本会从 OCS CDN 下载补全。
 
 ## 常用操作
@@ -90,15 +95,15 @@ docker compose logs -f
 
 ### VNC 桌面（可选）
 
-查看器工具栏的「VNC 桌面」按钮会打开容器内置的 noVNC 页面（`Xvfb + x11vnc + websockify`），直接操作整个虚拟桌面，适合视频播放、多窗口拖拽等场景。
+查看器工具栏的「VNC 桌面」按钮会打开 `ocs-chrome` 容器内置的 noVNC 页面（`Xvfb + x11vnc + websockify`），直接操作整个虚拟桌面，适合视频播放、多窗口拖拽等场景。
 
-- 访问路径 `/vnc/`，页面与 WebSocket 都由 OCS 服务端**先校验登录会话再代理**；
-- `5900`（x11vnc）与 `6080`（websockify）只监听容器内 `127.0.0.1`，**不要**在 compose 里映射出来；
+- 访问路径 `/vnc/`，OCS 服务端**先校验登录会话再代理**到 `ocs-chrome` 的 websockify；
+- `5900`（x11vnc）与 `6080`（websockify）只在 `ocs-chrome` 容器内 `127.0.0.1` 监听，**不要**在 compose 里映射出来；
 - 所有受控浏览器共享同一个虚拟桌面，多开时靠窗口切换，没有逐浏览器预览；逐浏览器预览仍用卡片上的实时画面；
 - 多窗口切换：镜像内置 **fluxbox** 窗口管理器，窗口有标题栏、可拖动缩放，可用 `Alt+Tab` 或底部任务栏切换；多个浏览器启动时按 40px 级联错开，不会完全重叠；
 - 中文输入在 VNC 里依赖剪贴板粘贴，逐字输入仍建议用查看器的输入层；
 - 关闭：`OCS_DISABLE_VNC=1`（关闭 noVNC 与 `/vnc` 代理）、`OCS_DISABLE_WM=1`（不启动窗口管理器）；
-- 日志：`/data/logs/x11vnc.log`、`/data/logs/websockify.log`、`/data/logs/xvfb.log`。
+- 日志写入共享卷：`/data/logs/x11vnc.log`、`/data/logs/websockify.log`、`/data/logs/xvfb.log`。
 
 ### 用户脚本与自动化
 
@@ -123,7 +128,9 @@ docker compose logs -f
 | `OCS_API_ENABLED` | `0` | 是否默认开启远程 API |
 | `OCS_MAX_BROWSERS` | `4` | 最大同时运行浏览器数 |
 | `OCS_MAX_LAUNCH_CONCURRENT` | `2` | 最大并发启动数 |
-| `OCS_BROWSER_PATH` | `/opt/chrome/chrome/chrome` | 浏览器可执行文件；arm64 可改 `/usr/bin/chromium` |
+| `OCS_CHROME_API_URL` | `http://ocs-chrome:9000` | 独立 Chrome 服务地址（`ocs-chrome` 容器）；不配则回退本地 `launchPersistentContext`（桌面版/旧部署） |
+| `OCS_BROWSER_SERVER_HOST` | `ocs-web` | 受控浏览器访问 OCS 内部服务（导航页/本地脚本）用的主机名；测试容器需改自己的容器名 |
+| `OCS_INNER_HOST` | `0.0.0.0` | 内部服务监听地址；远程 Chrome 需要容器网络可达（15319 不映射宿主机） |
 | `OCS_WINDOW_SIZE` | `1440,900` | 受控浏览器窗口尺寸 |
 | `OCS_HEADLESS` | `0` | 1 = 无头模式（仅调试，扩展/视频可能异常） |
 | `OCS_ALLOW_UNSUPPORTED_BROWSER` | `0` | 允许 Chrome >137（仅调试） |
@@ -139,9 +146,11 @@ docker compose logs -f
 | `SCREEN` | `1920x1080x24` | Xvfb 分辨率 |
 | `OCS_OCR_API_URL` | `http://ocs-ocr:8000` | 独立 OCR 服务地址（`ocs-ocr` 容器）；不配则回退镜像内 CLI（旧部署/桌面版） |
 | `OCR_IMAGE_TAG` | `latest` | 独立 OCR 服务镜像 tag |
+| `CHROME_IMAGE_TAG` | `latest` | 独立 Chrome 服务镜像 tag |
 
-> OCR 已拆成独立容器 `ocs-ocr`（`packages/ocr-service`，含 ddddocr），OCS 镜像不再内置。
-> 重建 OCS 镜像只需构建 `ocs-web`，OCR 容器不受影响；`docker compose up -d` 会同时拉起两个服务。
+> Chrome 与 OCR 均已拆成独立容器：`ocs-chrome`（`packages/chrome-service`，Chrome/Chromium + Xvfb + VNC + CDP broker）与
+> `ocs-ocr`（`packages/ocr-service`，ddddocr）。OCS 镜像不再内置 Chrome 或 ddddocr；
+> 重建 OCS 镜像只需构建 `ocs-web`，Chrome/OCR 容器不受影响；`docker compose up -d` 会同时拉起三个服务。
 
 ## 远程 API
 
@@ -289,23 +298,27 @@ docker compose up -d
 
 | 现象 | 处理 |
 | --- | --- |
-| 8080 打不开 | `docker compose ps`、`docker compose logs` |
+| 8080 打不开 | `docker compose ps`、`docker compose logs ocs-web ocs-chrome ocs-ocr` |
 | 登录后白屏 | 浏览器控制台看错误；确认 `/api/bootstrap` 200 |
-| 启动浏览器失败：浏览器路径为空 | 设置页选择可用浏览器，或检查 `OCS_BROWSER_PATH` |
+| 启动浏览器失败：浏览器路径为空/不存在 | 远程模式检查 `OCS_CHROME_API_URL` 与 `docker compose ps ocs-chrome`；本地模式在设置页选择可用浏览器 |
 | 启动失败：脚本管理器未检测到 | 打开「应用中心」安装脚本管理器；确认容器能访问 `cdn.ocsjs.com` |
-| 页面中文乱码/方块 | 镜像已装 `fonts-noto-cjk`；自定义镜像需补 |
-| 脚本面板图标显示成方框 | 那些图标是 emoji，镜像已装 `fonts-noto-color-emoji`、`fonts-symbola`；自定义镜像需补 |
+| 页面中文乱码/方块 | `ocs-chrome` 镜像已装 `fonts-noto-cjk`；自定义镜像需补 |
+| 脚本面板图标显示成方框 | 那些图标是 emoji，`ocs-chrome` 镜像已装 `fonts-noto-color-emoji`、`fonts-symbola`；自定义镜像需补 |
 | 浏览器崩溃/白屏 | 增大 `SHM_SIZE`（`1gb`/`2gb`），减少同时运行数量 |
 | 远程 API 连不上 | 设置页确认已开启；`docker compose port ocs-web 15320`；`curl -k` |
 | 登录/上传提示「跨站请求被拒绝」 | 部分浏览器/隐私扩展把 `Origin` 发成 `null`；服务端已用双提交令牌兼容。仍复现时看日志 `CSRF 请求被拒绝` 里的 origin/host，必要时设置 `OCS_PUBLIC_ORIGIN` |
-| 视频无法播放（arm64） | Debian Chromium 缺 H.264；改用 x64 或挂载带编解码器的 arm64 Chromium |
+| 视频无法播放（arm64） | `ocs-chrome` 的 Debian Chromium 缺 H.264；改用 x64 或给 `ocs-chrome` 换带编解码器的 Chromium |
 | 容器反复重启 | `docker inspect ocs-web --format '{{.State.ExitCode}}'`；退出码 137 通常是 OOM |
 
 进容器排查：
 
 ```bash
 docker exec -it ocs-web sh
-ps aux | grep -E 'node|chrome|Xvfb'
+ps aux | grep -E 'node'
+
+# Chrome/Xvfb/VNC 在独立容器里
+docker exec -it ocs-chrome sh
+ps aux | grep -E 'chrome|Xvfb|x11vnc|websockify'
 echo $DISPLAY
 ```
 
@@ -340,7 +353,7 @@ server {
 - 默认仅建议在内网使用；公网暴露请在前面加 HTTPS 反向代理（Nginx/Caddy）并设置强密码，同时把 `OCS_COOKIE_SECURE=1`。
 - 管理员界面与远程 API 是两套鉴权：管理员用会话 Cookie，远程 API 用独立 API Key。
 - `/data` 中的 `secret.key`、`auth.json`、浏览器 profile 含敏感信息，请保护宿主机磁盘。
-- 容器以非 root `ocs` 用户运行；Chromium 在容器内使用 `--no-sandbox`（无用户命名空间的必要折中），请把它当作可信内网服务。
+- 容器以非 root `ocs` 用户运行；`ocs-chrome` 中的 Chromium 使用 `--no-sandbox`（无用户命名空间的必要折中），请把 `ocs-web` / `ocs-chrome` 当作可信内网服务。
 
 ## 本地开发
 

@@ -8,6 +8,7 @@ import { serverStore } from '../store';
 import { envService } from './EnvService';
 import { BrowserNode, collectBrowsers, findBrowser, serializeBrowser } from '../domain/tree';
 import { createLogger } from '../util/logger';
+import { isRemoteChrome, closeRemoteChrome } from '../util/chrome-service';
 
 const logger = createLogger('runtime');
 
@@ -196,7 +197,7 @@ export class ProcessManager {
 				(err as any).code = 'EXECUTABLE_PATH_NOT_SET';
 				throw err;
 			}
-			if (!fs.existsSync(executablePath)) {
+			if (!isRemoteChrome() && !fs.existsSync(executablePath)) {
 				const err = new Error('浏览器路径不存在，请在软件设置中修改');
 				(err as any).code = 'EXECUTABLE_PATH_NOT_FOUND';
 				throw err;
@@ -254,7 +255,7 @@ export class ProcessManager {
 			if (!url) continue;
 			if (script.isLocalScript) {
 				userscripts.push(
-					`http://127.0.0.1:${env.innerPort}/api/local-userscript?path=${encodeURIComponent(url)}`
+					`http://${env.browserServerHost}:${env.innerPort}/api/local-userscript?path=${encodeURIComponent(url)}`
 				);
 			} else {
 				userscripts.push(url);
@@ -294,7 +295,8 @@ export class ProcessManager {
 			execArgv,
 			env: {
 				...process.env,
-				DISPLAY: process.env.DISPLAY || ':99',
+				// 远程 Chrome 模式下 worker 只需要拼远程显示参数，不再依赖本容器的 DISPLAY
+				...(isRemoteChrome() ? {} : { DISPLAY: process.env.DISPLAY || ':99' }),
 				HOME: env.dataDir,
 				XDG_CONFIG_HOME: path.join(env.dataDir, '.config'),
 				XDG_CACHE_HOME: path.join(env.dataDir, '.cache'),
@@ -460,6 +462,10 @@ export class ProcessManager {
 		try {
 			record.child?.kill();
 		} catch {}
+		if (isRemoteChrome()) {
+			// worker 被杀时可能来不及通知 Chrome 服务；这里兜底回收对应 Chrome 进程
+			void closeRemoteChrome(record.uid).catch(() => {});
+		}
 		record.markClosed();
 		this.records.delete(record.uid);
 		this.writeRuntimeFile();
@@ -657,6 +663,9 @@ export class ProcessManager {
 			if (!fs.existsSync(paths.runtimeFile)) return;
 			const list = JSON.parse(fs.readFileSync(paths.runtimeFile, 'utf-8')) as { uid: string; pid?: number }[];
 			for (const item of list) {
+				if (isRemoteChrome() && item.uid) {
+					void closeRemoteChrome(item.uid).catch(() => {});
+				}
 				if (item.pid) {
 					try {
 						process.kill(item.pid, 0);
