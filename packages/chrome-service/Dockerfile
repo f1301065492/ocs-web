@@ -108,7 +108,7 @@ WORKDIR /app
 COPY broker.mjs /app/broker.mjs
 COPY entrypoint.sh /usr/local/bin/ocs-chrome-entrypoint
 
-RUN chmod +x /usr/local/bin/ocs-chrome-entrypoint \
+RUN chmod 755 /usr/local/bin/ocs-chrome-entrypoint \
 	&& mkdir -p /data \
 	&& useradd --create-home --uid 1001 --shell /bin/sh ocs \
 	&& chown -R ocs:ocs /data /app

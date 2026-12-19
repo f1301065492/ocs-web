@@ -125,7 +125,7 @@ export class EnvService {
 
 	getBrowserPath(): string | undefined {
 		if (isRemoteChrome()) return 'remote';
-        const configured = serverStore.render?.setting?.launchOptions?.executablePath;
+		const configured = serverStore.render?.setting?.launchOptions?.executablePath;
 		if (exists(configured)) return configured;
 		if (exists(env.browserPath)) return env.browserPath;
 		return this.getValidBrowsers()[0]?.path;

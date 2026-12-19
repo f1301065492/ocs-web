@@ -29,6 +29,7 @@ services:
     image: ocs-chrome:${CHROME_IMAGE_TAG:-latest}
     container_name: ocs-chrome
     restart: unless-stopped
+    shm_size: ${SHM_SIZE:-1gb}
     environment:
       TZ: ${TZ:-Asia/Shanghai}
       SCREEN: ${SCREEN:-1920x1080x24}
@@ -64,7 +65,6 @@ services:
         condition: service_healthy
       ocs-chrome:
         condition: service_healthy
-    shm_size: ${SHM_SIZE:-1gb}
     ports:
       - "${OCS_WEB_PORT:-8080}:8080"
       - "${OCS_API_PORT:-15320}:15320"
