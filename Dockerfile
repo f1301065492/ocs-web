@@ -91,7 +91,7 @@ COPY --from=novnc /usr/share/novnc /usr/share/novnc
 RUN chmod +x /usr/local/bin/ocs-entrypoint \
 	&& useradd --create-home --uid 1001 --shell /bin/sh ocs \
 	&& mkdir -p /data \
-	&& chown -R ocs:ocs /data /app /opt/ocs
+	&& chown -R ocs:ocs /data /app
 
 USER ocs
 VOLUME ["/data"]

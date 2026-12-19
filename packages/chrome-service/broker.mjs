@@ -246,7 +246,28 @@ async function launchSession(params) {
 	// 这样不用让 Chrome 暴露端口，也避免 /json/version 里 127.0.0.1 的主机名问题。
 	const proxy = net.createServer((client) => {
 		const upstream = net.connect(devtools.port, '127.0.0.1');
-		client.pipe(upstream);
+		let headerDone = false;
+		let pending = Buffer.alloc(0);
+		client.on('data', (chunk) => {
+			if (headerDone) {
+				upstream.write(chunk);
+				return;
+			}
+			pending = Buffer.concat([pending, chunk]);
+			const end = pending.indexOf('\r\n\r\n');
+			if (end === -1) return;
+			// Chrome 的 DevTools 服务会校验 Host 头（要求 localhost 或 IP），
+			// 代理在这里把 Host 改写成 127.0.0.1:<Chrome 端口>，WebSocket 握手后原样透传。
+			const head = pending
+				.slice(0, end)
+				.toString('latin1')
+				.replace(/^Host:[^\r\n]*/im, `Host: 127.0.0.1:${devtools.port}`);
+			upstream.write(head + '\r\n\r\n');
+			const rest = pending.slice(end + 4);
+			if (rest.length) upstream.write(rest);
+			headerDone = true;
+			pending = Buffer.alloc(0);
+		});
 		upstream.pipe(client);
 		client.on('error', () => upstream.destroy());
 		upstream.on('error', () => client.destroy());

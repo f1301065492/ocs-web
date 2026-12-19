@@ -54,7 +54,8 @@ start_vnc() {
 		echo "[chrome-entrypoint] x11vnc 启动失败，VNC 不可用" >&2
 		return 0
 	}
-	websockify --web=/usr/share/novnc 127.0.0.1:6080 127.0.0.1:5900 \
+	# 6080 监听容器网络，供 OCS 主容器在登录鉴权后代理；不映射到宿主机
+	websockify --web=/usr/share/novnc 0.0.0.0:6080 127.0.0.1:5900 \
 		>"$DATA_DIR/logs/websockify.log" 2>&1 &
 	echo "[chrome-entrypoint] VNC 就绪（ocs-web 通过 /vnc 代理）"
 }
