@@ -5,6 +5,7 @@ import child_process from 'child_process';
 import { createLogger } from './logger';
 import { paths } from '../store/paths';
 import { env } from '../env';
+import axios from 'axios';
 
 const getOcrFolder = () => path.join(paths.downloads, './apps/ocr');
 
@@ -16,10 +17,19 @@ function getOCRPath(): string {
 }
 
 /**
- * 使用 ddddocr 进行验证码识别
+ * 使用 ddddocr 进行验证码识别。
+ * 配了 OCS_OCR_API_URL 就走独立 OCR 容器（HTTP），否则回退本地 CLI（桌面版/旧部署）。
  * @param base64 图片 base64
  */
 export function ocr(base64: string) {
+	if (env.ocrApiUrl) {
+		return axios
+			.post(`${env.ocrApiUrl.replace(/\/+$/, '')}/ocr`, { image: base64 }, { timeout: 30_000 })
+			.then(({ data }) => {
+				if (data?.error) throw new Error(data.error);
+				return String(data?.code ?? '');
+			});
+	}
 	return new Promise<string>((resolve, reject) => {
 		const uuid = randomUUID();
 		const img_cache = path.join(getOcrFolder(), './img_cache');
@@ -58,6 +68,18 @@ export function ocr(base64: string) {
  * target: [x1,y1,x2,y2]
  */
 export function det(det_target_base64: string, det_bg_base64: string) {
+	if (env.ocrApiUrl) {
+		return axios
+			.post(
+				`${env.ocrApiUrl.replace(/\/+$/, '')}/det`,
+				{ target: det_target_base64, bg: det_bg_base64 },
+				{ timeout: 30_000 }
+			)
+			.then(({ data }) => {
+				if (data?.error) throw new Error(data.error);
+				return { target_y: data.target_y, target: data.target as [number, number, number, number] };
+			});
+	}
 	return new Promise<{
 		target_y: number;
 		target: [number, number, number, number];
@@ -98,6 +120,8 @@ export function det(det_target_base64: string, det_bg_base64: string) {
 
 /** 判断是否能够进行验证码识别 */
 export function canOCR() {
+	// 配了独立 OCR 服务就认为可用（健康检查由 OCR 容器自身 healthcheck 负责）
+	if (env.ocrApiUrl) return true;
 	const ocrPath = getOCRPath();
 	if (!existsSync(ocrPath)) {
 		// 清理错装的异平台包（如 Linux 回退下载了 win32 版：只有 ocr.exe 没有 ocr）。

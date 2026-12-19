@@ -25,6 +25,8 @@ export const env = {
 	windowSize: process.env.OCS_WINDOW_SIZE || '1440x900',
 	browserPath: process.env.OCS_BROWSER_PATH || '',
 	ocrPath: process.env.OCS_OCR_PATH || '',
+	/** 独立 OCR 服务地址（如 http://ocs-ocr:8000）。配置后 ocr/det 走 HTTP，否则回退本地 CLI。 */
+	ocrApiUrl: process.env.OCS_OCR_API_URL || '',
 	isDev: process.env.NODE_ENV !== 'production',
 	webDist: path.resolve(process.env.OCS_WEB_DIST || path.join(__dirname, '../../web/dist')),
 	/** 随镜像发布的桥接脚本目录（ocs-mcp-server.mjs / ocs-watch.mjs） */

@@ -1,13 +1,35 @@
 services:
+  # 独立 OCR 服务：ddddocr 只装在这里。重建 OCS 镜像时不用动它。
+  ocs-ocr:
+    build:
+      context: ./packages/ocr-service
+    image: ocs-ocr:${OCR_IMAGE_TAG:-latest}
+    container_name: ocs-ocr
+    restart: unless-stopped
+    # 不映射宿主机端口：只供同网络的 OCS 容器通过 http://ocs-ocr:8000 访问
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   ocs-web:
     build:
       context: .
       args:
-        INSTALL_OCR: ${INSTALL_OCR:-0}
         CHROME_URL: ${CHROME_URL:-}
     image: ocs-web:${OCS_IMAGE_TAG:-latest}
     container_name: ocs-web
     restart: unless-stopped
+    depends_on:
+      ocs-ocr:
+        condition: service_healthy
     shm_size: ${SHM_SIZE:-1gb}
     ports:
       - "${OCS_WEB_PORT:-8080}:8080"
@@ -42,6 +64,8 @@ services:
       OCS_DISABLE_WM: ${OCS_DISABLE_WM:-0}
       OCS_DSH_GATEWAY: ${OCS_DSH_GATEWAY:-http://host.docker.internal:8085}
       OCS_DSH_HOME_IN_DSH: ${OCS_DSH_HOME_IN_DSH:-/root/.dsh}
+      # 走独立 OCR 容器；不配则回退镜像内置 CLI（仅旧部署/桌面版）
+      OCS_OCR_API_URL: ${OCS_OCR_API_URL:-http://ocs-ocr:8000}
     volumes:
       - ocs-data:/data
       # DSH 数据目录（DSH 的 ~/.dsh）。桥接要往里写 cordis.patch.yml，

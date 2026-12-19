@@ -25,7 +25,6 @@ RUN pnpm --filter @ocs-desktop/common build \
 FROM node:22-bookworm-slim AS runtime
 ARG TARGETARCH
 ARG CHROME_URL=""
-ARG INSTALL_OCR=0
 
 ENV DEBIAN_FRONTEND=noninteractive \
 	LANG=C.UTF-8 \
@@ -37,7 +36,6 @@ ENV DEBIAN_FRONTEND=noninteractive \
 	OCS_API_PORT=15320 \
 	OCS_INNER_PORT=15319 \
 	OCS_BROWSER_PATH=/opt/chrome/chrome/chrome \
-	OCS_OCR_PATH=/usr/local/bin/ocr \
 	PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
 	HOME=/data \
 	XDG_CONFIG_HOME=/data/.config \
@@ -131,16 +129,6 @@ RUN if [ "$TARGETARCH" = "amd64" ] || [ "$TARGETARCH" = "x86_64" ] || [ -z "$TAR
 		mv /opt/chrome/chrome-linux64 /opt/chrome/chrome; \
 		chmod +x /opt/chrome/chrome/chrome; \
 		rm -f /tmp/chrome.zip; \
-	fi
-
-# 可选：内置 ddddocr（离线 OCR）
-RUN if [ "$INSTALL_OCR" = "1" ]; then \
-		apt-get update && \
-		apt-get install -y --no-install-recommends python3 python3-pip && \
-		pip3 install --break-system-packages --no-cache-dir "ddddocr==1.5.6" && \
-		printf '#!/bin/sh\nexec python3 /opt/ocs/ocr_cli.py "$@"\n' > /usr/local/bin/ocr && \
-		chmod +x /usr/local/bin/ocr && \
-		rm -rf /var/lib/apt/lists/*; \
 	fi
 
 WORKDIR /app
