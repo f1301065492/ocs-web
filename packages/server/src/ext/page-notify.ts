@@ -1,4 +1,4 @@
-import type { Page } from 'playwright-core';
+import type { CDPSession, Page } from 'playwright-core';
 
 /**
  * 页面内通知捕获（扩展功能）。
@@ -279,6 +279,174 @@ export function installPageNotifier(page: Page): void {
 		const eventLike = PAGE_EVENT_RE.test(text);
 		if (text.length <= 120 && eventLike && !PAGE_INFORMATIONAL_RE.test(text)) {
 			console.log(`[页面通知] ${text.replace(/\s+/g, ' ').trim()}`);
+		}
+	});
+
+	installClosedShadowNotifier(page);
+}
+
+const CLOSED_NOTIFY_SELECTOR = 'modal-element, message-element';
+const CLOSED_NOTIFY_MAX_TEXT_LENGTH = 120;
+
+/** 与注入脚本 cleanText 保持一致：去掉弹窗自己的标题/确认按钮 */
+function cleanClosedShadowText(text: string): string {
+	let value = String(text || '')
+		.replace(/[\u200B-\u200D\uFEFF]/g, '')
+		.replace(/\s+/g, ' ')
+		.trim();
+	value = value.replace(/^弹窗来自[:：]?\s*OCS\s*[\d.]+\s*/i, '');
+	value = value.replace(/^提示\s*/, '');
+	let previous = '';
+	while (previous !== value) {
+		previous = value;
+		value = value
+			.replace(/\s*(?:×|✕|x|确定|取消|关闭|知道了|上一节|下一节|去学习)\s*$/, '')
+			.trim();
+	}
+	return value;
+}
+
+function isOcsShadowSubtree(node: any): boolean {
+	if (!node) return false;
+	const name = String(node.nodeName || '').toUpperCase();
+	if (name === 'CONTAINER-ELEMENT' || name === 'MODAL-ELEMENT' || name === 'MESSAGE-ELEMENT') return true;
+	for (const child of node.children || []) {
+		if (isOcsShadowSubtree(child)) return true;
+	}
+	for (const root of node.shadowRoots || []) {
+		if (isOcsShadowSubtree(root)) return true;
+	}
+	if (node.contentDocument && isOcsShadowSubtree(node.contentDocument)) return true;
+	return false;
+}
+
+async function readClosedShadowNodeText(client: CDPSession, nodeId: number): Promise<string> {
+	try {
+		const resolved = await client.send('DOM.resolveNode', { nodeId });
+		const objectId = (resolved as any)?.object?.objectId;
+		if (objectId) {
+			const evaluated = (await client.send('Runtime.callFunctionOn', {
+				objectId,
+				functionDeclaration: 'function(){ return this.innerText || this.textContent || ""; }',
+				returnByValue: true
+			})) as any;
+			if (typeof evaluated?.result?.value === 'string') return evaluated.result.value;
+		}
+	} catch {}
+	try {
+		const html = (await client.send('DOM.getOuterHTML', { nodeId })) as any;
+		return String(html?.outerHTML || '').replace(/<[^>]*>/g, ' ');
+	} catch {}
+	return '';
+}
+
+/**
+ * 补充读取 closed shadow root 里的 OCS 弹窗。
+ *
+ * OCS 的用户脚本把整个面板挂在一个 closed shadow root 里（easy-us 的
+ * CustomWindow 使用 `attachShadow({ mode: 'closed' })`），`$modal.alert` /
+ * `$message.warn` 都渲染在里面。注入脚本出于智慧树原生函数校验风险不能改写
+ * `Element.prototype.attachShadow`，因此这里不改页面任何原型，而是通过只读的
+ * CDP DOM 查询读取 closed shadow subtree（Chrome DevTools 协议本身允许）。
+ *
+ * 只检查 `modal-element` / `message-element`，不会扫描整页文本，避免误报。
+ */
+function installClosedShadowNotifier(page: Page): void {
+	if (page.isClosed()) return;
+	let session: CDPSession | undefined;
+	let closedRoots: number[] = [];
+	let lastDiscover = 0;
+	let scanning = false;
+	let stopped = false;
+	let activeTexts = new Set<string>();
+
+	const discover = async (client: CDPSession): Promise<void> => {
+		const document = (await client.send('DOM.getDocument', { depth: -1, pierce: true })) as any;
+		const roots: number[] = [];
+		const visit = (node: any): void => {
+			if (!node) return;
+			if (node.shadowRootType === 'closed' && typeof node.nodeId === 'number' && isOcsShadowSubtree(node)) {
+				roots.push(node.nodeId);
+			}
+			for (const child of node.children || []) visit(child);
+			for (const root of node.shadowRoots || []) visit(root);
+			if (node.contentDocument) visit(node.contentDocument);
+		};
+		visit(document?.root);
+		// 页面重新挂载 OCS 面板后旧根节点会失效，文本状态也应重新开始
+		if (roots.length !== closedRoots.length || roots.some((id, index) => id !== closedRoots[index])) {
+			activeTexts = new Set<string>();
+		}
+		closedRoots = roots;
+	};
+
+	const scan = async (): Promise<void> => {
+		if (stopped || scanning || page.isClosed()) return;
+		scanning = true;
+		try {
+			if (!session) session = await page.context().newCDPSession(page);
+			const client = session;
+			const now = Date.now();
+			// 有 OCS 面板时只低频刷新根节点；没有时也避免每秒全量扫描 DOM
+			const discoverInterval = closedRoots.length ? 15000 : 3000;
+			if (now - lastDiscover > discoverInterval) {
+				await discover(client);
+				lastDiscover = now;
+			}
+			const current = new Set<string>();
+			for (const rootId of closedRoots) {
+				let result: any;
+				try {
+					result = await client.send('DOM.querySelectorAll', {
+						nodeId: rootId,
+						selector: CLOSED_NOTIFY_SELECTOR
+					});
+				} catch {
+					// 导航或面板重绘会让 nodeId 失效，下个周期重新发现
+					closedRoots = [];
+					lastDiscover = 0;
+					return;
+				}
+				for (const nodeId of result?.nodeIds || []) {
+					const text = cleanClosedShadowText(await readClosedShadowNodeText(client, nodeId));
+					if (
+						!text ||
+						text.length > CLOSED_NOTIFY_MAX_TEXT_LENGTH ||
+						PAGE_INFORMATIONAL_RE.test(text) ||
+						!PAGE_EVENT_RE.test(text)
+					) {
+						continue;
+					}
+					current.add(text);
+				}
+			}
+			for (const text of current) {
+				if (!activeTexts.has(text)) console.log(`[页面通知] ${text}`);
+			}
+			activeTexts = current;
+		} catch {
+			// 页面关闭/会话断开时清理，下个周期会重建 session
+			try {
+				await session?.detach();
+			} catch {}
+			session = undefined;
+		} finally {
+			scanning = false;
+		}
+	};
+
+	const timer = setInterval(() => void scan(), 1000);
+	const stop = (): void => {
+		stopped = true;
+		clearInterval(timer);
+		void session?.detach().catch(() => {});
+	};
+	page.once('close', stop);
+	page.on('framenavigated', (frame) => {
+		if (frame === page.mainFrame()) {
+			closedRoots = [];
+			lastDiscover = 0;
+			activeTexts = new Set<string>();
 		}
 	});
 }
