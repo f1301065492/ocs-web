@@ -1,6 +1,6 @@
 {
 	"name": "ocs-desktop-docker",
-	"version": "3.14.4",
+	"version": "3.14.5",
 	"private": true,
 	"description": "OCS 网课助手 - Docker 可部署的浏览器版",
 	"packageManager": "pnpm@10.21.0",
