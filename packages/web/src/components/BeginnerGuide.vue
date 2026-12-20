@@ -123,4 +123,22 @@ onMounted(() => {
 		overflow: hidden;
 	}
 }
+
+@media (max-width: 600px) {
+	.beginner-guide {
+		:deep(.arco-steps-item-title) {
+			font-size: 12px;
+			line-height: 1.4;
+			white-space: normal;
+		}
+
+		:deep(.arco-steps-item-description) {
+			display: none;
+		}
+
+		:deep(.arco-steps-item-icon) {
+			margin-right: 6px;
+		}
+	}
+}
 </style>

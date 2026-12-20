@@ -9,7 +9,7 @@
 			:html="t.html('notice_user_scripts_page_usage', '')"
 		/>
 
-		<div class="mb-3 d-flex align-items-center">
+		<div class="mb-3 d-flex align-items-center script-toolbar">
 			<a-space>
 				<a-tooltip content="从本地文件添加脚本，必须是以 .user.js 结尾的文件">
 					<a-button
@@ -727,5 +727,25 @@ async function updateAllInfo(force = false) {
 	-webkit-box-orient: vertical;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+@media (max-width: 600px) {
+	.script-toolbar {
+		flex-wrap: wrap;
+		row-gap: 8px;
+	}
+
+	.script-toolbar :deep(.arco-space) {
+		flex-wrap: wrap;
+	}
+
+	.script-toolbar .ms-auto {
+		width: 100%;
+		margin-left: 0 !important;
+	}
+
+	.script-toolbar .ms-auto :deep(.arco-btn) {
+		width: 100%;
+	}
 }
 </style>

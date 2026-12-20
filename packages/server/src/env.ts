@@ -1,7 +1,23 @@
+import fs from 'fs';
 import path from 'path';
 
 function bool(value: string | undefined): boolean {
 	return value === '1' || value === 'true' || value === 'yes';
+}
+
+/** 镜像版本以 package.json 为准，避免环境/旧数据残留导致页面显示 0.1.0 */
+function packageVersion(): string {
+	for (const file of [
+		path.resolve(__dirname, '../../../package.json'),
+		path.resolve(process.cwd(), '../../package.json'),
+		path.resolve(process.cwd(), 'package.json')
+	]) {
+		try {
+			const version = JSON.parse(fs.readFileSync(file, 'utf-8'))?.version;
+			if (typeof version === 'string' && version.trim()) return version.trim();
+		} catch {}
+	}
+	return process.env.OCS_VERSION || '0.1.0';
 }
 
 /** 外部 Chrome 服务地址（配置后由独立 ocs-chrome 容器提供浏览器） */
@@ -59,5 +75,5 @@ export const env = {
 	dshGateway: process.env.OCS_DSH_GATEWAY || 'http://host.docker.internal:8085',
 	/** DSH 容器内看到的 ~/.dsh 路径，写进 MCP 配置的脚本路径要用它 */
 	dshHomeInDsh: process.env.OCS_DSH_HOME_IN_DSH || '/root/.dsh',
-	version: process.env.OCS_VERSION || '0.1.0'
+	version: packageVersion()
 };

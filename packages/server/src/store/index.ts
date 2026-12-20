@@ -114,6 +114,8 @@ class ServerStore {
 			}
 		}
 		this.data = base;
+		// 页面/开发者设置展示的版本必须跟随当前镜像，不沿用旧 config.json 的值
+		this.data.version = env.version;
 		this.render = base.render || {};
 		this.render.browser = this.render.browser || {};
 		this.render.browser.root = this.render.browser.root || defaultRoot();

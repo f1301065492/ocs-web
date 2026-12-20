@@ -133,4 +133,43 @@ const activePanel = computed(() => panels[activeMenu.value]);
 	border-radius: 0 !important;
 	box-shadow: none !important;
 }
+
+@media (max-width: 720px) {
+	.setting-layout {
+		padding: 8px;
+	}
+
+	.setting-unit {
+		flex-direction: column;
+		height: auto;
+		min-height: 100%;
+		max-width: 100%;
+	}
+
+	.setting-sider {
+		width: 100%;
+		flex-direction: row;
+		overflow-x: auto;
+		padding: 6px;
+		gap: 4px;
+		border-right: none;
+		border-bottom: 1px solid var(--theme-border-color-light);
+	}
+
+	.setting-sider-item {
+		flex: 0 0 auto;
+		padding: 6px 10px;
+		font-size: 12px;
+		white-space: nowrap;
+	}
+
+	.setting-content {
+		overflow: visible;
+		padding-top: 8px;
+	}
+
+	.app-center-wrap {
+		max-width: 100%;
+	}
+}
 </style>

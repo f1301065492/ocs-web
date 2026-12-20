@@ -92,7 +92,7 @@ function loginPage(csrf: string, error?: string): string {
 <title>OCS - 登录</title>
 <style>
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f2f3f5;display:flex;min-height:100vh;align-items:center;justify-content:center}
-.card{width:360px;background:#fff;border-radius:12px;padding:32px;box-shadow:0 8px 30px rgba(0,0,0,.08)}
+.card{width:min(360px,calc(100vw - 32px));box-sizing:border-box;background:#fff;border-radius:12px;padding:32px;box-shadow:0 8px 30px rgba(0,0,0,.08)}
 h1{font-size:20px;margin:0 0 6px}p{color:#86909c;font-size:13px;margin:0 0 22px}
 label{display:block;font-size:13px;color:#4e5969;margin:14px 0 6px}
 input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #e5e6eb;border-radius:8px;font-size:14px;outline:none}
@@ -100,6 +100,7 @@ input:focus{border-color:#165dff}
 button{width:100%;margin-top:22px;padding:11px;border:0;border-radius:8px;background:#165dff;color:#fff;font-size:14px;cursor:pointer}
 button:hover{background:#4080ff}
 .err{color:#f53f3f;font-size:13px;margin-top:12px;min-height:18px}
+@media (max-width:480px){.card{padding:24px}}
 </style></head><body>
 <form class="card" method="post" action="/api/login">
 <input type="hidden" name="_csrf" value="${csrf}"/>
@@ -117,12 +118,13 @@ function setupPage(csrf: string): string {
 <title>OCS - 初始化</title>
 <style>
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f2f3f5;display:flex;min-height:100vh;align-items:center;justify-content:center}
-.card{width:380px;background:#fff;border-radius:12px;padding:32px;box-shadow:0 8px 30px rgba(0,0,0,.08)}
+.card{width:min(380px,calc(100vw - 32px));box-sizing:border-box;background:#fff;border-radius:12px;padding:32px;box-shadow:0 8px 30px rgba(0,0,0,.08)}
 h1{font-size:20px;margin:0 0 6px}p{color:#86909c;font-size:13px;margin:0 0 18px}
 label{display:block;font-size:13px;color:#4e5969;margin:14px 0 6px}
 input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #e5e6eb;border-radius:8px;font-size:14px;outline:none}
 button{width:100%;margin-top:22px;padding:11px;border:0;border-radius:8px;background:#165dff;color:#fff;font-size:14px;cursor:pointer}
 .err{color:#f53f3f;font-size:13px;margin-top:12px;min-height:18px}
+@media (max-width:480px){.card{padding:24px}}
 </style></head><body>
 <form class="card" method="post" action="/api/setup">
 <input type="hidden" name="_csrf" value="${csrf}"/>

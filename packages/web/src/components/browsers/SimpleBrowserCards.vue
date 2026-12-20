@@ -231,7 +231,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onActivated, watch, nextTick } from 'vue';
+import { ref, reactive, computed, onMounted, onUnmounted, onActivated, watch, nextTick } from 'vue';
 import Tags from '../Tags.vue';
 import BrowserOperators from './BrowserOperators.vue';
 import { store } from '../../store';
@@ -327,6 +327,21 @@ const isTile = computed(() => store.render.setting.simpleCardStyle === 'tile');
 /** 卡片样式：紧凑模式（移除卡片样式，2px 间隔） */
 const isCompact = computed(() => store.render.setting.simpleCardStyle === 'compact');
 
+/** 视口宽度：响应窗口缩放，用于卡片网格自适应 */
+const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1440);
+function updateViewportWidth() {
+	viewportWidth.value = window.innerWidth;
+}
+
+onMounted(() => {
+	updateViewportWidth();
+	window.addEventListener('resize', updateViewportWidth);
+});
+
+onUnmounted(() => {
+	window.removeEventListener('resize', updateViewportWidth);
+});
+
 /** 网格中实际展示的浏览器：开启「仅显示运行中」时为运行中的子集（任何模式生效），否则为全部 */
 const gridBrowsers = computed(() => {
 	if (store.render.setting.simpleRunningOnly) {
@@ -348,21 +363,16 @@ const gridStyle = computed(() => {
 	};
 });
 
-/** 卡片网格最大宽度：3/4 列时加宽，避免卡片被挤得太小 */
+/** 卡片网格最大宽度：随窗口宽度与列数自适应，避免大屏过度留白、小屏挤压卡片 */
 const cardGridMaxWidth = computed(() => {
-	const cols = store.render.setting.simpleCardColumns;
-	if (cols >= 4) return '1500px';
-	if (cols === 3) return '1200px';
-	return '800px';
+	const cols = Math.max(1, Math.min(4, Number(store.render.setting.simpleCardColumns) || 2));
+	const perCard = cols >= 4 ? 360 : cols === 3 ? 440 : cols === 2 ? 560 : 800;
+	const available = Math.max(0, viewportWidth.value - 80);
+	return `${Math.max(320, Math.min(available, cols * perCard))}px`;
 });
 
-/** 卡片网格最小宽度：大于 2 列时设置下限（按每列约 300px 估算），窗口过窄时横向滚动兜底而非挤压卡片 */
-const cardGridMinWidth = computed(() => {
-	const cols = store.render.setting.simpleCardColumns;
-	if (cols >= 4) return '1280px';
-	if (cols === 3) return '960px';
-	return '0px';
-});
+/** 卡片网格最小宽度：不设固定下限，窄屏由下方媒体查询自动切为单列，避免横向滚动 */
+const cardGridMinWidth = computed(() => '0px');
 
 /** 重命名临时值 */
 const renameValue = ref('');
@@ -657,9 +667,17 @@ onActivated(() => {
 }
 
 /** 响应式：小屏幕单列 */
-@media (max-width: 600px) {
+@media (max-width: 768px) {
+	.layout-switch {
+		flex-wrap: wrap;
+		gap: 6px;
+		padding: 4px 8px;
+	}
+
 	.cards-grid {
-		grid-template-columns: 1fr;
+		grid-template-columns: 1fr !important;
+		min-width: 0 !important;
+		max-width: 100% !important;
 	}
 }
 

@@ -1,5 +1,5 @@
 <template>
-	<div class="m-3 ps-5 pe-5">
+	<div class="empty-browser-card m-3 ps-5 pe-5">
 		<a-result
 			class="p-3 m-auto text-center"
 			status="404"
@@ -43,4 +43,22 @@ import { OCS_WEBSITE } from '@ocs-desktop/common/web';
 import { GlobeIcon, BookIcon, HouseIcon } from 'lucide-vue-next';
 </script>
 
-<style scoped></style>
+<style scoped lang="less">
+@media (max-width: 600px) {
+	.empty-browser-card {
+		margin: 8px !important;
+		padding-left: 0 !important;
+		padding-right: 0 !important;
+	}
+
+	.empty-browser-card :deep(.arco-result) {
+		padding-left: 0;
+		padding-right: 0;
+	}
+
+	.empty-browser-card :deep(.arco-alert) {
+		width: 100%;
+		box-sizing: border-box;
+	}
+}
+</style>

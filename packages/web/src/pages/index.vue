@@ -62,7 +62,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue';
+import { ref, reactive, onMounted, onUnmounted } from 'vue';
 import { RouteRecordRaw, useRouter } from 'vue-router';
 import { routes, CustomRouteType, router } from '../route';
 import { remote } from '../utils/remote';
@@ -81,11 +81,24 @@ const ROUTE_ICONS: Record<string, any> = {
 const currentRoute = useRouter().currentRoute;
 
 const state = reactive({
-	/** 侧边栏宽度：固定仅图标模式（56px） */
-	sideBarWidth: 56
+	/** 侧边栏宽度：仅图标模式，窄屏收缩以给内容留出空间 */
+	sideBarWidth: typeof window !== 'undefined' && window.innerWidth <= 480 ? 44 : 56
 });
 
 const version = ref('');
+
+function updateLayout() {
+	state.sideBarWidth = window.innerWidth <= 480 ? 44 : 56;
+}
+
+onMounted(() => {
+	updateLayout();
+	window.addEventListener('resize', updateLayout);
+});
+
+onUnmounted(() => {
+	window.removeEventListener('resize', updateLayout);
+});
 
 /** 获取版本号（内部 semver 3.1.0-1 -> 展示为四段 3.1.0.1） */
 remote.app.call('getVersion').then((v) => {
@@ -142,6 +155,33 @@ function clickMenu(route: RouteRecordRaw & { meta: { title: string } }) {
 		font-size: 12px;
 		position: absolute;
 		bottom: 0px;
+	}
+}
+
+@media (max-width: 480px) {
+	.sider {
+		padding: 4px 8px 4px 0;
+
+		.sider-items {
+			padding-top: 8px;
+
+			.sider-item {
+				padding: 8px 4px;
+			}
+
+			.icon {
+				width: 24px;
+				height: 24px;
+				font-size: 24px;
+			}
+		}
+
+		.version {
+			font-size: 10px;
+			width: 100%;
+			margin-left: 0 !important;
+			text-align: center;
+		}
 	}
 }
 

@@ -264,4 +264,32 @@ onMounted(() => {
 		color: #f53f3f;
 	}
 }
+
+@media (max-width: 600px) {
+	.files-page {
+		padding: 8px;
+	}
+
+	.files-page :deep(.arco-card-header) {
+		flex-wrap: wrap;
+		align-items: flex-start;
+		row-gap: 8px;
+	}
+
+	.files-page :deep(.arco-card-header-extra) {
+		width: 100%;
+	}
+
+	.files-page :deep(.arco-card-header-extra .arco-space) {
+		flex-wrap: wrap;
+	}
+
+	.file-row {
+		grid-template-columns: minmax(0, 1fr) 64px 76px;
+	}
+
+	.file-row .time {
+		display: none;
+	}
+}
 </style>

@@ -206,10 +206,9 @@ onUnmounted(() => {
 
 /** 屏幕响应式检测 */
 function onResize() {
-	const isInMobile = document.documentElement.clientWidth < 1200;
-	store.render.state.mini = isInMobile;
-	store.render.state.responsive = isInMobile ? 'mini' : 'small';
-	store.render.state.mini = document.documentElement.clientWidth < 800;
+	const width = document.documentElement.clientWidth;
+	store.render.state.responsive = width < 1200 ? 'mini' : 'small';
+	store.render.state.mini = width < 800;
 }
 </script>
 
@@ -228,8 +227,16 @@ function onResize() {
 
 .main-container {
 	display: grid;
-	grid-template-rows: calc(100vh - var(--title-height));
+	grid-template-rows: calc(var(--app-height, 100vh) - var(--title-height));
 	grid-template-areas: 'main ';
+}
+
+@media (max-width: 768px) {
+	.status-bar-container {
+		right: 8px;
+		bottom: 8px;
+		max-width: calc(100vw - 16px);
+	}
 }
 
 .arco-notification-list {
