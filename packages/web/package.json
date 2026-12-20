@@ -1,6 +1,6 @@
 {
 	"name": "@ocs-desktop/web",
-	"version": "3.14.5",
+	"version": "3.14.6",
 	"private": true,
 	"description": "OCS Web UI (Vue 3)",
 	"type": "module",
