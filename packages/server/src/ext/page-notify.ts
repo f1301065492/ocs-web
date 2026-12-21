@@ -45,7 +45,8 @@ export const PAGE_EVENT_KEYWORDS = [
 	// 点选式安全验证（易盾/极验类）：「请完成安全验证」「请点击黄色数字2」
 	'安全验证',
 	'点选',
-	'点击.{0,8}数字',
+	'点击.{0,16}(?:数字|正向|反向|倒立|小写|大写|字母|文字|汉字|图案|图标)',
+	'保障您的学习安全',
 	'请刷新重试',
 	'请刷新页面重试',
 	'刷新界面重试',
@@ -92,7 +93,7 @@ export const PAGE_NOTIFY_SCRIPT = String.raw`
     var IGNORE = new RegExp(${JSON.stringify(PAGE_INFORMATIONAL_KEYWORDS.join('|'))});
     // message-element / modal-element 是 ocsjs 的 easy-us 组件自定义标签：
     // 提示气泡没有 message-* 类名，只匹配 class 会整类漏掉。
-    var SELECTOR = 'message-element,modal-element,[role="dialog"],[class*="dialog"],[class*="modal"],'
+    var SELECTOR = 'message-element,modal-element,.yidun_popup,[role="dialog"],[class*="dialog"],[class*="modal"],'
       + '[class*="message-box"],[class*="message-content"],[class*="toast"],[class*="notice"],'
       + '[class*="notification"]';
     var lastText = new WeakMap();
@@ -373,10 +374,9 @@ function installClosedShadowNotifier(page: Page): void {
 			if (node.contentDocument) visit(node.contentDocument);
 		};
 		visit(document?.root);
-		// 页面重新挂载 OCS 面板后旧根节点会失效，文本状态也应重新开始
-		if (roots.length !== closedRoots.length || roots.some((id, index) => id !== closedRoots[index])) {
-			activeTexts = new Set<string>();
-		}
+		// CDP 每次 getDocument 都会重新分配 nodeId，不能因 nodeId 变化清空 activeTexts，
+		// 否则同一个持续存在的弹窗会被误判为「新通知」而反复写入日志/推送。
+		// 页面导航时会由 framenavigated 单独重置文本状态。
 		closedRoots = roots;
 	};
 

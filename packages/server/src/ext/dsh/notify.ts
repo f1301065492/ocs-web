@@ -41,7 +41,8 @@ const REALTIME_PATTERNS = [
 	/人脸识别|滑块|扫码/,
 	// 点选式安全验证（易盾/极验类）：文案常是「请完成安全验证」「请点击黄色数字2」
 	/安全验证/,
-	/点选|点击.{0,8}数字/,
+	/点选|点击.{0,16}(?:数字|正向|反向|倒立|小写|大写|字母|文字|汉字|图案|图标)/,
+	/保障您的学习安全/,
 	/请刷新重试|请刷新页面重试|刷新界面重试/,
 	/视频加载失败/,
 	/脚本暂停|习惯分弹窗/
@@ -150,7 +151,8 @@ function validate(input: DshNotifyInput): DshNotifyInput {
 /** 最近窗口内是否已推送过同一个键 */
 function shouldPush(key: string): boolean {
 	const now = Date.now();
-	if (recentPushes.has(key)) return false;
+	const previous = recentPushes.get(key);
+	if (previous !== undefined && now - previous < DEDUPE_TTL_MS) return false;
 	recentPushes.set(key, now);
 	if (recentPushes.size > 500) {
 		for (const [item, ts] of recentPushes) {
@@ -275,7 +277,7 @@ function lineIcon(line: string): string {
 		return statusIcons[to] || '🔄';
 	}
 	// 需人工干预的事件统一用 ⚠️，方便在聊天里一眼扫到
-	if (/验证码|需要人工|人工处理|人工输入|人脸识别|滑块|扫码|安全验证|点选|点击.{0,8}数字|请刷新重试|请刷新页面重试|刷新界面重试|视频加载失败|脚本暂停|习惯分弹窗/.test(line)) return '⚠️';
+	if (/验证码|需要人工|人工处理|人工输入|人脸识别|滑块|扫码|安全验证|点选|点击.{0,16}(?:数字|正向|反向|倒立|小写|大写|字母|文字|汉字|图案|图标)|保障您的学习安全|请刷新重试|请刷新页面重试|刷新界面重试|视频加载失败|脚本暂停|习惯分弹窗/.test(line)) return '⚠️';
 	if (/连不上|不可达/.test(line)) return '❌';
 	if (/错误|失败|异常|超时/.test(line)) return '❌';
 	if (/已恢复/.test(line)) return '✅';
