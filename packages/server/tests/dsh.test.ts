@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
 	yamlString,
 	renderManagedBlock,
@@ -7,7 +7,7 @@ import {
 	DSH_MARK_START,
 	DSH_MARK_END
 } from '../src/ext/dsh/bridge';
-import { notifyDedupeKey } from '../src/ext/dsh/notify';
+import { notifyDedupeKey, shouldPush } from '../src/ext/dsh/notify';
 
 describe('yamlString', () => {
 	it('用单引号包住并转义内部单引号', () => {
@@ -110,5 +110,20 @@ describe('notifyDedupeKey', () => {
 
 	it('内容不同则键不同', () => {
 		expect(notifyDedupeKey('登录成功')).not.toBe(notifyDedupeKey('登录失败'));
+	});
+});
+
+describe('shouldPush 去重窗口', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('TTL 内拦截同键，超过 30 秒后允许再次推送', () => {
+		vi.useFakeTimers();
+		const key = 'dedupe-expiry-test|当前检测到验证码';
+		expect(shouldPush(key)).toBe(true);
+		expect(shouldPush(key)).toBe(false);
+		vi.advanceTimersByTime(31_000);
+		expect(shouldPush(key)).toBe(true);
 	});
 });

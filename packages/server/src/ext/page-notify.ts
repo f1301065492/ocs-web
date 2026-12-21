@@ -129,6 +129,13 @@ export const PAGE_NOTIFY_SCRIPT = String.raw`
     }
     function emit(el) {
       if (!el || el.nodeType !== 1 || isNested(el)) return;
+      // 有些站点（易盾验证框）先创建隐藏 DOM，再只改 style 显示；这种变化不触发
+      // childList/characterData，因此由下面的周期扫描兜底，这里过滤掉不可见节点。
+      try {
+        var style = getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden') return;
+        if (el.getClientRects && !el.getClientRects().length) return;
+      } catch (e) {}
       var text = cleanText(textOf(el));
       if (!text || text.length > 120 || IGNORE.test(text) || !KEYWORDS.test(text)) return;
       if (lastText.get(el) === text) return;
@@ -150,15 +157,23 @@ export const PAGE_NOTIFY_SCRIPT = String.raw`
     }
     function inspect(el) {
       if (!el || el.nodeType !== 1) return;
+      // body/html 只做候选选择器扫描，不能把整页 textContent 当成一个「浮层」通知
+      // （隐藏的验证码 DOM 也会出现在 textContent 里，造成一加载就误报）。
+      if (el === document.body || el === document.documentElement) {
+        scanRoot(el);
+        if (el.shadowRoot) observeRoot(el.shadowRoot);
+        return;
+      }
       if (el.matches && el.matches(SELECTOR)) {
         emit(el);
       } else {
         // 非标准弹窗（自定义 class）：只对短文本 + 命中关键词的浮层做判断，避免扫描整页
-        var text = String(el.textContent || '');
+        var text = String(el.innerText || '');
         if (text.length > 400 || !KEYWORDS.test(text)) return;
         try {
           var style = getComputedStyle(el);
-          if (style.position !== 'fixed' && style.position !== 'absolute' && !style.zIndex) return;
+          var z = parseInt(style.zIndex || '0', 10);
+          if (style.position !== 'fixed' && style.position !== 'absolute' && !(z > 0)) return;
         } catch (e) { return; }
         emit(el);
       }
@@ -247,6 +262,11 @@ export const PAGE_NOTIFY_SCRIPT = String.raw`
     function start() {
       observeRoot(document.documentElement);
       inspect(document.body);
+      // 兜底扫描：验证码/弹窗可能只通过 style 切换显示（没有 DOM 增删），
+      // 定时按候选选择器扫描，visible 检查和 lastText 去重避免重复通知。
+      setInterval(function () {
+        scanRoot(document.documentElement);
+      }, 2000);
       // 顶层 frame 才需要处理；周期扫描成本很低（只查候选选择器）
       if (window.top === window) {
         sweepMasks();

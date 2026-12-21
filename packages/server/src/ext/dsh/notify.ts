@@ -149,7 +149,7 @@ function validate(input: DshNotifyInput): DshNotifyInput {
 }
 
 /** 最近窗口内是否已推送过同一个键 */
-function shouldPush(key: string): boolean {
+export function shouldPush(key: string): boolean {
 	const now = Date.now();
 	const previous = recentPushes.get(key);
 	if (previous !== undefined && now - previous < DEDUPE_TTL_MS) return false;
