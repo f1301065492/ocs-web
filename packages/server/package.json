@@ -1,6 +1,6 @@
 {
 	"name": "@ocs-desktop/server",
-	"version": "3.14.8",
+	"version": "3.14.9",
 	"private": true,
 	"description": "OCS Web server: browser runtime, RPC, remote API",
 	"main": "dist/index.js",
