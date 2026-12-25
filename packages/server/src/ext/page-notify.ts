@@ -74,7 +74,9 @@ export const PAGE_INFORMATIONAL_KEYWORDS = [
 	'积分课',
 	'即将跳过',
 	'验证码已完成',
-	'已进入学习页面'
+	'已进入学习页面',
+	// 搜题状态提示（题目文本可能包含「滑块」「验证码」等关键词，不能被误推）
+	'正在搜题'
 ];
 
 export const PAGE_INFORMATIONAL_RE = new RegExp(PAGE_INFORMATIONAL_KEYWORDS.join('|'));

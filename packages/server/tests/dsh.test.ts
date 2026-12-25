@@ -7,7 +7,7 @@ import {
 	DSH_MARK_START,
 	DSH_MARK_END
 } from '../src/ext/dsh/bridge';
-import { notifyDedupeKey, shouldPush } from '../src/ext/dsh/notify';
+import { isIgnoredNotifyLine, notifyDedupeKey, shouldPush } from '../src/ext/dsh/notify';
 
 describe('yamlString', () => {
 	it('用单引号包住并转义内部单引号', () => {
@@ -125,5 +125,13 @@ describe('shouldPush 去重窗口', () => {
 		expect(shouldPush(key)).toBe(false);
 		vi.advanceTimersByTime(31_000);
 		expect(shouldPush(key)).toBe(true);
+	});
+});
+
+describe('isIgnoredNotifyLine', () => {
+	it('正在搜题提示即使题面包含其他推送关键词也不推送', () => {
+		expect(isIgnoredNotifyLine('[页面通知] 正在搜题 在内燃机曲轴滑块机构中')).toBe(true);
+		expect(isIgnoredNotifyLine('正在搜题中...')).toBe(true);
+		expect(isIgnoredNotifyLine('[页面通知] 当前检测到验证码，请输入后方可继续运行。')).toBe(false);
 	});
 });

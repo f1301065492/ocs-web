@@ -48,6 +48,13 @@ const REALTIME_PATTERNS = [
 	/脚本暂停|习惯分弹窗/
 ];
 
+/** 永远不推送的提示（即使题面/文本同时命中了其他关键词） */
+const NEVER_PUSH_PATTERNS = [/正在搜题/];
+
+export function isIgnoredNotifyLine(line: string): boolean {
+	return NEVER_PUSH_PATTERNS.some((re) => re.test(String(line || '')));
+}
+
 /**
  * 实时推送与轮询共用一份「最近推送过」的记录。
  * 两条链路可能在同一秒内看到同一行，只有本进程能同时看到两边。
@@ -295,7 +302,7 @@ async function deliverEntries(entries: DshNotifyEntry[]): Promise<{ pushed: numb
 	for (const entry of entries) {
 		const name = String(entry?.name || '').slice(0, 120);
 		const line = normalizeStatusLine(normalizeNotifyText(cleanNotifyLine(String(entry?.line || ''))));
-		if (!line || !shouldPush(`${name}|${notifyDedupeKey(line)}`)) continue;
+		if (!line || isIgnoredNotifyLine(line) || !shouldPush(`${name}|${notifyDedupeKey(line)}`)) continue;
 		kept.push({ name, line });
 	}
 	if (!kept.length) return { pushed: 0 };

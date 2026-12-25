@@ -54,6 +54,9 @@ const DEFAULT_PATTERNS = [
 	'脚本暂停|习惯分弹窗'
 ];
 
+/** 永远不播报的状态提示（题面里可能碰巧包含推送关键词） */
+const IGNORE_PATTERNS = ['正在搜题'].map((item) => new RegExp(item));
+
 /** 每个浏览器保留多少行日志尾部，用于下一轮做增量比较 */
 const TAIL_LIMIT = 120;
 
@@ -294,7 +297,7 @@ async function inspect(cfg, args, state, patterns) {
 			// 按「尾部增量」而不是「整行哈希」判断新增：
 			// 同样的错误文本再次出现时也算一条新事件，不会被永久吞掉
 			for (const line of diffTail(prevTail, currTail)) {
-				if (args.all || interesting(line, patterns)) {
+				if ((args.all || interesting(line, patterns)) && !interesting(line, IGNORE_PATTERNS)) {
 					fresh.push(line);
 				}
 			}
