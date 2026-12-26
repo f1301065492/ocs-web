@@ -99,9 +99,10 @@ docker compose logs -f
 
 - 访问路径 `/vnc/`，OCS 服务端**先校验登录会话再代理**到 `ocs-chrome` 的 websockify；
 - noVNC 默认以 `resize=remote` 打开：浏览器窗口变化时通过 `ExtendedDesktopSize` 在线调整远程桌面分辨率（不重连、窗口不丢），桌面应用随窗口大小自适应；不支持该扩展的服务端只能退回 `resize=scale` 本地缩放；
+- 受控 Chrome 窗口由 fluxbox apps 规则自动最大化：打开即铺满工作区，虚拟桌面分辨率变化时窗口随之重新贴合（`OCS_DISABLE_WM=1` 时不生效）；
 - `5900`（Xvnc/Xtigervnc，RFB）在 `ocs-chrome` 容器内 `127.0.0.1` 监听；`6080`（websockify）在 `ocs-chrome` 容器网络内监听供 OCS 代理。两者都**不要**在 compose 里映射到宿主机；
 - 所有受控浏览器共享同一个虚拟桌面，多开时靠窗口切换，没有逐浏览器预览；逐浏览器预览仍用卡片上的实时画面；
-- 多窗口切换：镜像内置 **fluxbox** 窗口管理器，窗口有标题栏、可拖动缩放，可用 `Alt+Tab` 或底部任务栏切换；多个浏览器启动时按 40px 级联错开，不会完全重叠；
+- 多窗口切换：镜像内置 **fluxbox** 窗口管理器，窗口有标题栏、可拖动缩放，可用 `Alt+Tab` 或底部任务栏切换；Chrome 窗口均为最大化状态，多开时会完全重叠（不再是 40px 级联错开）；需要并排时可手动还原窗口；
 - 中文输入在 VNC 里依赖剪贴板粘贴，逐字输入仍建议用查看器的输入层；
 - 关闭：`OCS_DISABLE_VNC=1`（关闭 noVNC 与 `/vnc` 代理）、`OCS_DISABLE_WM=1`（不启动窗口管理器）；
 - 日志写入共享卷：`/data/logs/xvnc.log`、`/data/logs/websockify.log`；`OCS_DISABLE_VNC=1` 时会回退到 Xvfb（无 VNC），日志在 `/data/logs/xvfb.log`。

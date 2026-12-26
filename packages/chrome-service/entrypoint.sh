@@ -70,6 +70,26 @@ start_wm() {
 	if ! grep -qsE '^[[:space:]]*background:[[:space:]]*unset[[:space:]]*$' "$FB_DIR/overlay"; then
 		printf '\n! OCS: never run fbsetbg (it would show xmessage on every resize)\nbackground: unset\n' >>"$FB_DIR/overlay"
 	fi
+	# Chrome 默认按 --window-size 固定大小；让 fluxbox 在窗口打开时最大化，
+	# 虚拟桌面分辨率变化（noVNC resize=remote）时最大化窗口会自动重新贴合工作区。
+	FB_APPS="$FB_DIR/apps"
+	if ! grep -qs 'OCS: maximize browser windows' "$FB_APPS"; then
+		cat >>"$FB_APPS" <<'EOF'
+
+# OCS: maximize browser windows so they follow the VNC desktop size
+[app] (class=Chromium-browser)
+  [Maximized] {yes}
+[end]
+
+[app] (class=Chromium)
+  [Maximized] {yes}
+[end]
+
+[app] (class=Google-chrome)
+  [Maximized] {yes}
+[end]
+EOF
+	fi
 	fluxbox >"$DATA_DIR/logs/fluxbox.log" 2>&1 &
 	echo "[chrome-entrypoint] fluxbox 已启动"
 }
