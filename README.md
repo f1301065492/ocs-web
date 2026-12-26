@@ -39,11 +39,11 @@
        ┌─────────────┐     ┌───────────────┐     ┌──────────────────┐
        │ ocs-ocr     │     │ ocs-chrome    │     │ /data 持久卷      │
        │ ddddocr     │     │ Chrome+Chrome │     │ profile/下载/扩展 │
-       │ :8000       │     │ Xvfb+VNC :9000│     │ 三容器共享         │
+       │ :8000       │     │ TigerVNC :9000│     │ 三容器共享         │
        └─────────────┘     └───────────────┘     └──────────────────┘
 ```
 
-- 受控浏览器由独立的 `ocs-chrome` 容器提供（Chrome/Chromium + Xvfb + VNC + CDP broker），OCS 主容器只保留 Node 服务；画面通过 WebSocket 二进制帧推送到管理员页面，输入通过 CDP 转发。
+- 受控浏览器由独立的 `ocs-chrome` 容器提供（Chrome/Chromium + TigerVNC(Xvnc) + CDP broker），OCS 主容器只保留 Node 服务；画面通过 WebSocket 二进制帧推送到管理员页面，输入通过 CDP 转发。
 - `ocs-web` 与 `ocs-chrome` 共享 `/data` 卷且挂载路径一致，因此浏览器 profile、扩展、下载目录在两侧路径相同；重建 OCS 镜像不会动 Chrome/OCR 容器，升级 Chrome 也只需重建 `ocs-chrome`。
 - 管理端不依赖任何打开的标签页：关闭浏览器页面后，受控浏览器和自动化继续运行；远程 API 也照常可用。
 
@@ -73,7 +73,7 @@ docker compose logs -f
 首次启动会：
 
 1. 启动 OCS Web / 内部服务 / 远程 API（如开启）；
-2. 同时启动 `ocs-chrome`（内含 Xvfb/VNC + CDP broker）与 `ocs-ocr`；
+2. 同时启动 `ocs-chrome`（内含 TigerVNC VNC + CDP broker）与 `ocs-ocr`；
 3. 登录后创建浏览器时自动检测环境：缺失脚本管理器或官方脚本会从 OCS CDN 下载补全。
 
 ## 常用操作
@@ -95,15 +95,16 @@ docker compose logs -f
 
 ### VNC 桌面（可选）
 
-查看器工具栏的「VNC 桌面」按钮会打开 `ocs-chrome` 容器内置的 noVNC 页面（`Xvfb + x11vnc + websockify`），直接操作整个虚拟桌面，适合视频播放、多窗口拖拽等场景。
+查看器工具栏的「VNC 桌面」按钮会打开 `ocs-chrome` 容器内置的 noVNC 页面（`TigerVNC Xvnc + websockify`），直接操作整个虚拟桌面，适合视频播放、多窗口拖拽等场景。
 
 - 访问路径 `/vnc/`，OCS 服务端**先校验登录会话再代理**到 `ocs-chrome` 的 websockify；
-- `5900`（x11vnc）在 `ocs-chrome` 容器内 `127.0.0.1` 监听；`6080`（websockify）在 `ocs-chrome` 容器网络内监听供 OCS 代理。两者都**不要**在 compose 里映射到宿主机；
+- noVNC 默认以 `resize=remote` 打开：浏览器窗口变化时通过 `ExtendedDesktopSize` 在线调整远程桌面分辨率（不重连、窗口不丢），桌面应用随窗口大小自适应；不支持该扩展的服务端只能退回 `resize=scale` 本地缩放；
+- `5900`（Xvnc/Xtigervnc，RFB）在 `ocs-chrome` 容器内 `127.0.0.1` 监听；`6080`（websockify）在 `ocs-chrome` 容器网络内监听供 OCS 代理。两者都**不要**在 compose 里映射到宿主机；
 - 所有受控浏览器共享同一个虚拟桌面，多开时靠窗口切换，没有逐浏览器预览；逐浏览器预览仍用卡片上的实时画面；
 - 多窗口切换：镜像内置 **fluxbox** 窗口管理器，窗口有标题栏、可拖动缩放，可用 `Alt+Tab` 或底部任务栏切换；多个浏览器启动时按 40px 级联错开，不会完全重叠；
 - 中文输入在 VNC 里依赖剪贴板粘贴，逐字输入仍建议用查看器的输入层；
 - 关闭：`OCS_DISABLE_VNC=1`（关闭 noVNC 与 `/vnc` 代理）、`OCS_DISABLE_WM=1`（不启动窗口管理器）；
-- 日志写入共享卷：`/data/logs/x11vnc.log`、`/data/logs/websockify.log`、`/data/logs/xvfb.log`。
+- 日志写入共享卷：`/data/logs/xvnc.log`、`/data/logs/websockify.log`；`OCS_DISABLE_VNC=1` 时会回退到 Xvfb（无 VNC），日志在 `/data/logs/xvfb.log`。
 
 ### 用户脚本与自动化
 
@@ -143,12 +144,12 @@ docker compose logs -f
 | `OCS_PUBLIC_ORIGIN` | 空 | 额外允许的浏览器 Origin（逗号分隔），反代域名与容器 Host 不一致时使用 |
 | `TZ` | `Asia/Shanghai` | 时区 |
 | `SHM_SIZE` | `1gb` | Docker 共享内存；多浏览器建议 1–2GB |
-| `SCREEN` | `1920x1080x24` | Xvfb 分辨率 |
+| `SCREEN` | `1920x1080x24` | 虚拟桌面初始分辨率（宽x高x色深）；VNC 连接后按浏览器窗口自适应 |
 | `OCS_OCR_API_URL` | `http://ocs-ocr:8000` | 独立 OCR 服务地址（`ocs-ocr` 容器）；不配则回退镜像内 CLI（旧部署/桌面版） |
 | `OCR_IMAGE_TAG` | `latest` | 独立 OCR 服务镜像 tag |
 | `CHROME_IMAGE_TAG` | `latest` | 独立 Chrome 服务镜像 tag |
 
-> Chrome 与 OCR 均已拆成独立容器：`ocs-chrome`（`packages/chrome-service`，Chrome/Chromium + Xvfb + VNC + CDP broker）与
+> Chrome 与 OCR 均已拆成独立容器：`ocs-chrome`（`packages/chrome-service`，Chrome/Chromium + TigerVNC(Xvnc) + CDP broker）与
 > `ocs-ocr`（`packages/ocr-service`，ddddocr）。OCS 镜像不再内置 Chrome 或 ddddocr；
 > 重建 OCS 镜像只需构建 `ocs-web`，Chrome/OCR 容器不受影响；`docker compose up -d` 会同时拉起三个服务。
 
@@ -316,9 +317,9 @@ docker compose up -d
 docker exec -it ocs-web sh
 ps aux | grep -E 'node'
 
-# Chrome/Xvfb/VNC 在独立容器里
+# Chrome/TigerVNC/Xvfb 在独立容器里
 docker exec -it ocs-chrome sh
-ps aux | grep -E 'chrome|Xvfb|x11vnc|websockify'
+ps aux | grep -E 'chrome|Xtigervnc|Xvnc|Xvfb|websockify'
 echo $DISPLAY
 ```
 

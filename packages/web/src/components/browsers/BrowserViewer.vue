@@ -453,11 +453,12 @@ function toggleFullscreen(): void {
 }
 
 /**
- * 打开容器内置的 noVNC 桌面（与 DSH 同款：Xvfb + x11vnc + websockify）。
+ * 打开容器内置的 noVNC 桌面（TigerVNC Xvnc + websockify）。
+ * resize=remote：由 noVNC 通过 ExtendedDesktopSize 让远程桌面分辨率跟随浏览器窗口。
  * 页面和 WebSocket 都走同源代理，复用登录会话；5900/6080 不对外暴露。
  */
 function openVnc(): void {
-	window.open('/vnc/vnc.html?autoconnect=1&resize=scale&path=vnc/websockify', '_blank', 'noopener');
+	window.open('/vnc/vnc.html?autoconnect=1&resize=remote&path=vnc/websockify', '_blank', 'noopener');
 }
 
 function drawFrame(frame: any): void {

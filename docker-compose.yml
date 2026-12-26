@@ -19,7 +19,7 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # 独立 Chrome 服务（“系统浏览器”容器）：Chrome/Chromium + Xvfb + VNC + CDP broker。
+  # 独立 Chrome 服务（“系统浏览器”容器）：Chrome/Chromium + TigerVNC(Xvnc) + CDP broker。
   # 重建 OCS 镜像时不用动它；浏览器 profile、下载、扩展走同一个 /data 卷。
   ocs-chrome:
     build:

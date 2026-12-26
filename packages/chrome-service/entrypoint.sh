@@ -15,6 +15,10 @@ mkdir -p "$DATA_DIR" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$DATA_DIR/logs" /tmp/
 chmod 1777 /tmp/.X11-unix 2>/dev/null || true
 
 XVFB_SCREEN="${SCREEN:-1920x1080x24}"
+# Xvnc 初始桌面尺寸；连接后 noVNC 的 resize=remote 会按浏览器窗口在线调整
+DESKTOP_SIZE="$(printf '%s' "$XVFB_SCREEN" | cut -dx -f1-2)"
+DESKTOP_DEPTH="$(printf '%s' "$XVFB_SCREEN" | cut -dx -f3)"
+[ -n "$DESKTOP_DEPTH" ] || DESKTOP_DEPTH=24
 
 clean_x_locks() {
 	n="${DISPLAY#:}"
@@ -25,6 +29,27 @@ start_xvfb() {
 	echo "[chrome-entrypoint] starting Xvfb $DISPLAY ($XVFB_SCREEN)"
 	Xvfb "$DISPLAY" -screen 0 "$XVFB_SCREEN" -nolisten tcp -ac +extension RANDR \
 		>>"$DATA_DIR/logs/xvfb.log" 2>&1 &
+}
+
+# TigerVNC Xvnc = X server + VNC server（一个进程），支持 RandR 与
+# ExtendedDesktopSize（noVNC resize=remote 依赖），可在不掉线的情况下调整虚拟桌面分辨率。
+# Xvfb 仅在 OCS_DISABLE_VNC=1 或找不到 Xvnc 时作为回退。
+start_xvnc() {
+	XVNC=""
+	if command -v Xtigervnc >/dev/null 2>&1; then
+		XVNC="Xtigervnc"
+	elif command -v Xvnc >/dev/null 2>&1; then
+		XVNC="Xvnc"
+	else
+		return 1
+	fi
+	echo "[chrome-entrypoint] starting $XVNC $DISPLAY (${DESKTOP_SIZE}, depth $DESKTOP_DEPTH)"
+	# -localhost：RFB 只监听回环（5900 不对外）；-SecurityTypes None：无 VNC 密码，
+	# 由 OCS 登录会话鉴权后经 /vnc 代理过来（与旧 x11vnc -nopw -localhost 等价）。
+	"$XVNC" "$DISPLAY" -geometry "$DESKTOP_SIZE" -depth "$DESKTOP_DEPTH" \
+		-rfbport 5900 -localhost -SecurityTypes None -AlwaysShared -AcceptSetDesktopSize \
+		-desktop OCS -nolisten tcp \
+		>>"$DATA_DIR/logs/xvnc.log" 2>&1 &
 }
 
 start_wm() {
@@ -42,28 +67,23 @@ start_wm() {
 }
 
 # VNC 只监听回环；由 OCS 的 HTTP 服务鉴权后代理过来，5900/6080 不对宿主机暴露
-start_vnc() {
-	if [ "${OCS_DISABLE_VNC:-0}" = "1" ]; then
-		return 0
-	fi
-	if [ ! -x /usr/bin/x11vnc ]; then
-		return 0
-	fi
-	x11vnc -display "$DISPLAY" -forever -shared -repeat -noxdamage \
-		-rfbport 5900 -localhost -nopw -bg -o "$DATA_DIR/logs/x11vnc.log" 2>/dev/null || {
-		echo "[chrome-entrypoint] x11vnc 启动失败，VNC 不可用" >&2
-		return 0
-	}
+start_websockify() {
 	# 6080 监听容器网络，供 OCS 主容器在登录鉴权后代理；不映射到宿主机
 	websockify --web=/usr/share/novnc 0.0.0.0:6080 127.0.0.1:5900 \
 		>"$DATA_DIR/logs/websockify.log" 2>&1 &
-	echo "[chrome-entrypoint] VNC 就绪（ocs-web 通过 /vnc 代理）"
+	echo "[chrome-entrypoint] VNC 就绪（websockify:6080 → Xvnc:5900，ocs-web 通过 /vnc 代理）"
 }
 
 if [ "${OCS_DISABLE_XVFB:-0}" != "1" ]; then
 	if ! xdpyinfo -display "$DISPLAY" >/dev/null 2>&1; then
 		clean_x_locks
-		start_xvfb
+		if [ "${OCS_DISABLE_VNC:-0}" = "1" ]; then
+			start_xvfb
+		elif ! start_xvnc; then
+			echo "[chrome-entrypoint] 未找到 Xtigervnc/Xvnc，回退 Xvfb（VNC 桌面不可用）" >&2
+			VNC_START_FAILED=1
+			start_xvfb
+		fi
 	fi
 	i=0
 	until xdpyinfo -display "$DISPLAY" >/dev/null 2>&1; do
@@ -76,7 +96,9 @@ if [ "${OCS_DISABLE_XVFB:-0}" != "1" ]; then
 	done
 	if xdpyinfo -display "$DISPLAY" >/dev/null 2>&1; then
 		start_wm
-		start_vnc
+		if [ "${OCS_DISABLE_VNC:-0}" != "1" ] && [ "${VNC_START_FAILED:-0}" != "1" ]; then
+			start_websockify
+		fi
 	fi
 fi
 

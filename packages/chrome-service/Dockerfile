@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# 独立 Chrome 服务（系统浏览器容器）：Chrome/Chromium + Xvfb + VNC + CDP broker。
+# 独立 Chrome 服务（系统浏览器容器）：Chrome/Chromium + TigerVNC(Xvnc) + CDP broker。
 # OCS 主镜像不再内置 Chrome；重建 OCS 时本镜像不用动。
 FROM node:22-bookworm-slim
 
@@ -42,7 +42,7 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get install -y --no-install-reco
 	tzdata \
 	xvfb \
 	x11-utils \
-	x11vnc \
+	tigervnc-standalone-server \
 	novnc \
 	websockify \
 	fluxbox \
