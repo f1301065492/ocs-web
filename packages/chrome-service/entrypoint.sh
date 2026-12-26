@@ -62,6 +62,14 @@ start_wm() {
 	if pgrep -x fluxbox >/dev/null 2>&1; then
 		return 0
 	fi
+	# Debian 默认 Squared_for_Debian 风格带背景图，会调用 fbsetbg 设置壁纸；
+	# 容器内没有壁纸工具时会弹 xmessage，且每次桌面 resize 都会再弹一次。
+	# 在 overlay 中禁用风格背景（保留其他配置）。
+	FB_DIR="$HOME/.fluxbox"
+	mkdir -p "$FB_DIR"
+	if ! grep -qsE '^[[:space:]]*background:[[:space:]]*none[[:space:]]*$' "$FB_DIR/overlay"; then
+		printf '\n! OCS: disable wallpaper (fbsetbg would show xmessage on every resize)\nbackground: none\n' >>"$FB_DIR/overlay"
+	fi
 	fluxbox >"$DATA_DIR/logs/fluxbox.log" 2>&1 &
 	echo "[chrome-entrypoint] fluxbox 已启动"
 }
