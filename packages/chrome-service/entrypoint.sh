@@ -94,6 +94,27 @@ EOF
 	echo "[chrome-entrypoint] fluxbox 已启动"
 }
 
+# TigerVNC 的 Xvnc 虽然自带 VNC 扩展，但 X11 <-> VNC 的剪贴板桥接必须由
+# vncconfig 常驻进程完成（没有它时 noVNC 发来的 ClientCutText 不会写进 X11 剪贴板，
+# 远程 Ctrl+C 的内容也不会交给 VNC 客户端）。Debian 包里的命令名是 tigervncconfig，
+# /usr/bin/vncconfig 是兼容软链。
+start_vncconfig() {
+	if pgrep -x tigervncconfig >/dev/null 2>&1 || pgrep -x vncconfig >/dev/null 2>&1; then
+		return 0
+	fi
+	VNCCONFIG=""
+	if command -v tigervncconfig >/dev/null 2>&1; then
+		VNCCONFIG="tigervncconfig"
+	elif command -v vncconfig >/dev/null 2>&1; then
+		VNCCONFIG="vncconfig"
+	else
+		echo "[chrome-entrypoint] 未找到 vncconfig，VNC 剪贴板同步不可用" >&2
+		return 0
+	fi
+	"$VNCCONFIG" -nowin >"$DATA_DIR/logs/vncconfig.log" 2>&1 &
+	echo "[chrome-entrypoint] $VNCCONFIG 已启动（VNC 剪贴板同步）"
+}
+
 # VNC 只监听回环；由 OCS 的 HTTP 服务鉴权后代理过来，5900/6080 不对宿主机暴露
 start_websockify() {
 	# 6080 监听容器网络，供 OCS 主容器在登录鉴权后代理；不映射到宿主机
@@ -125,6 +146,7 @@ if [ "${OCS_DISABLE_XVFB:-0}" != "1" ]; then
 	if xdpyinfo -display "$DISPLAY" >/dev/null 2>&1; then
 		start_wm
 		if [ "${OCS_DISABLE_VNC:-0}" != "1" ] && [ "${VNC_START_FAILED:-0}" != "1" ]; then
+			start_vncconfig
 			start_websockify
 		fi
 	fi

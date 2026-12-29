@@ -454,11 +454,12 @@ function toggleFullscreen(): void {
 
 /**
  * 打开容器内置的 noVNC 桌面（TigerVNC Xvnc + websockify）。
- * resize=remote：由 noVNC 通过 ExtendedDesktopSize 让远程桌面分辨率跟随浏览器窗口。
+ * 页面是 OCS 的包装页 ocs-vnc.html：顶部提供中文输入/粘贴栏（写入远程剪贴板并自动 Ctrl+V），
+ * iframe 内仍是 noVNC vnc.html，resize=remote 让远程桌面分辨率跟随浏览器窗口。
  * 页面和 WebSocket 都走同源代理，复用登录会话；5900/6080 不对外暴露。
  */
 function openVnc(): void {
-	window.open('/vnc/vnc.html?autoconnect=1&resize=remote&path=vnc/websockify', '_blank', 'noopener');
+	window.open('/vnc/ocs-vnc.html', '_blank', 'noopener');
 }
 
 function drawFrame(frame: any): void {

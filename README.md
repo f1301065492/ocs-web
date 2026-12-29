@@ -103,9 +103,11 @@ docker compose logs -f
 - `5900`（Xvnc/Xtigervnc，RFB）在 `ocs-chrome` 容器内 `127.0.0.1` 监听；`6080`（websockify）在 `ocs-chrome` 容器网络内监听供 OCS 代理。两者都**不要**在 compose 里映射到宿主机；
 - 所有受控浏览器共享同一个虚拟桌面，多开时靠窗口切换，没有逐浏览器预览；逐浏览器预览仍用卡片上的实时画面；
 - 多窗口切换：镜像内置 **fluxbox** 窗口管理器，窗口有标题栏、可拖动缩放，可用 `Alt+Tab` 或底部任务栏切换；Chrome 窗口均为最大化状态，多开时会完全重叠（不再是 40px 级联错开）；需要并排时可手动还原窗口；
-- 中文输入在 VNC 里依赖剪贴板粘贴，逐字输入仍建议用查看器的输入层；
+- 剪贴板与中文输入：`ocs-chrome` 常驻 `tigervncconfig -nowin` 桥接 X11 与 VNC 剪贴板；
+- 「VNC 桌面」打开的是带顶部文本栏的包装页：先在远程页面点中输入框，再在顶部输入或粘贴中文/文本，按 Enter 会写入远程剪贴板并自动 Ctrl+V（Shift+Enter 换行）；
+- 远程 Ctrl+C 复制的内容可在 noVNC 左侧 Clipboard 面板查看，或点顶部「复制远程剪贴板」按钮取回本地（非 HTTPS 下走 execCommand 回退，需点击触发）；逐字输入仍建议用查看器的输入层；
 - 关闭：`OCS_DISABLE_VNC=1`（关闭 noVNC 与 `/vnc` 代理）、`OCS_DISABLE_WM=1`（不启动窗口管理器）；
-- 日志写入共享卷：`/data/logs/xvnc.log`、`/data/logs/websockify.log`；`OCS_DISABLE_VNC=1` 时会回退到 Xvfb（无 VNC），日志在 `/data/logs/xvfb.log`。
+- 日志写入共享卷：`/data/logs/xvnc.log`、`/data/logs/websockify.log`、`/data/logs/vncconfig.log`；`OCS_DISABLE_VNC=1` 时会回退到 Xvfb（无 VNC），日志在 `/data/logs/xvfb.log`。
 
 ### 用户脚本与自动化
 

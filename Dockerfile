@@ -87,8 +87,11 @@ COPY --from=builder /app/packages/web/dist packages/web/dist
 COPY tools /app/tools
 COPY docker/entrypoint.sh /usr/local/bin/ocs-entrypoint
 COPY --from=novnc /usr/share/novnc /usr/share/novnc
+# 带中文/粘贴工具栏的 VNC 包装页（noVNC 的 vnc.html 在 iframe 里，由 /vnc 鉴权后提供）
+COPY docker/ocs-vnc.html /usr/share/novnc/ocs-vnc.html
 
 RUN chmod 755 /usr/local/bin/ocs-entrypoint \
+	&& chmod 644 /usr/share/novnc/ocs-vnc.html \
 	&& useradd --create-home --uid 1001 --shell /bin/sh ocs \
 	&& mkdir -p /data \
 	&& chown -R ocs:ocs /data /app
