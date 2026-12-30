@@ -186,7 +186,8 @@ export function createPublicApp(): express.Express {
 	if (env.trustProxy) app.set('trust proxy', true);
 
 	app.use((req, res, next) => {
-		res.setHeader('X-Frame-Options', 'DENY');
+		// noVNC 桌面由同源包装页 ocs-vnc.html 通过 iframe 嵌入，仅 /vnc 允许同源嵌入
+		res.setHeader('X-Frame-Options', req.path === '/vnc' || req.path.startsWith('/vnc/') ? 'SAMEORIGIN' : 'DENY');
 		res.setHeader('X-Content-Type-Options', 'nosniff');
 		res.setHeader('Referrer-Policy', 'no-referrer');
 		if (req.path.startsWith('/api/') || req.path === '/ws') {
